@@ -148,6 +148,14 @@ main.page { padding: 4px 16px calc(var(--nav-h) + var(--safe-b) + 28px); }
 .tx-ico.emoji { font-size: 22px; font-weight: 400; line-height: 1; }
 .cat-btn .tx-ico.emoji { font-size: 19px; }
 .emoji-preview { width: 64px; height: 64px; border-radius: 18px; display: flex; align-items: center; justify-content: center; font-size: 34px; flex: none; }
+.owner-tag { display: inline-flex; align-items: center; gap: 3px; font-size: 12px; padding: 2px 8px; border-radius: 99px; background: var(--card-2); color: var(--muted); white-space: nowrap; font-weight: 600; }
+.owner-tag.shared { background: var(--income-soft); color: var(--income); }
+.stat.sav { background: var(--primary-soft); } .stat.sav .v { color: var(--primary); }
+.stat-grid.three { grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+.stat-grid.three .stat { padding: 10px; } .stat-grid.three .v { font-size: 17px; }
+.pot-actions { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+.pot-actions .btn { flex: 1; min-width: 90px; }
+.warn-banner { background: var(--warn-soft); color: var(--text); border-radius: 14px; padding: 10px 12px; font-size: 14px; margin-top: 10px; }
 .tx-main { flex: 1; min-width: 0; }
 .tx-title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tx-sub { font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

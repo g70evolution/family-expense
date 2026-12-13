@@ -100,7 +100,8 @@ export function enrich(t, pending = false) {
 }
 
 function pendingTx() {
-  return (state.outbox || []).filter(o => o.action === 'saveTransaction').map(o => {
+  // ข้ามรายการที่เซิร์ฟเวอร์บันทึกแล้ว (กันแสดงซ้ำช่วงสั้น ๆ ระหว่างลบออกจากคิว)
+  return (state.outbox || []).filter(o => o.action === 'saveTransaction' && !state.idx.tx?.[o.id]).map(o => {
     const p = o.payload;
     const t = { ...p.transaction, status: 'active', created_by: me().user_id, created_at: new Date(o.createdAt).toISOString(), version: 0 };
     const e = enrich(t, true);
@@ -114,8 +115,10 @@ function pendingTx() {
   });
 }
 
+/** รายการที่กดลบแล้ว กำลังลบเบื้องหลัง (ซ่อนไว้ก่อน) */
+state.hiddenTx = new Set();
 export function allTx() {
-  const list = (state.data?.transactions || []).map(t => enrich(t)).concat(pendingTx());
+  const list = (state.data?.transactions || []).filter(t => !state.hiddenTx.has(t.transaction_id)).map(t => enrich(t)).concat(pendingTx());
   return list.sort((a, b) => b.date.localeCompare(a.date) || String(b.created_at).localeCompare(String(a.created_at)));
 }
 

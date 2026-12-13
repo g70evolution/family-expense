@@ -4,9 +4,13 @@ import { state, members, memberName, memberColor, txTitle, amountFor, tag, userL
 
 const firstChar = s => Array.from(String(s || '?').replace(/^[\sะ-๎]+/, ''))[0] || '?';
 
+/** ไอคอนของหมวด: อีโมจิที่ผู้ใช้ตั้ง (หมวดย่อยใช้ของหมวดหลักถ้าไม่ได้ตั้งเอง) หรือตัวอักษรแรกของชื่อ */
 export function catIcon(c, small = false) {
-  const color = c?.color || '#94A3B8';
-  return `<span class="tx-ico" style="background:${esc(color)}${small ? ';width:34px;height:34px' : ''}">${esc(firstChar(c?.name))}</span>`;
+  const color = /^#[0-9A-Fa-f]{6}$/.test(c?.color || '') ? c.color : '#94A3B8';
+  const emoji = c?.icon || (c?.parent_id ? state.idx.cat?.[c.parent_id]?.icon : '') || '';
+  const size = small ? ';width:34px;height:34px' : '';
+  if (emoji) return `<span class="tx-ico emoji" style="background:${color}2E${size}">${esc(emoji)}</span>`;
+  return `<span class="tx-ico" style="background:${color}${size}">${esc(firstChar(c?.name))}</span>`;
 }
 
 export function txRow(t, scope = 'family') {
@@ -14,7 +18,7 @@ export function txRow(t, scope = 'family') {
   const isInc = t.type === 'income';
   const sub = [t.sub?.name || t.main?.name, t.members.map(m => memberName(m.member_id)).join(' · ')].filter(Boolean).join(' • ');
   const extra = scope !== 'family' && amt !== t.amount ? `<span class="tiny muted">จาก ${money(t.amount)}</span>` : '';
-  const flags = [t.pending ? '<span class="status pending">รอซิงก์</span>' : '', t.imageIds.length ? '📎' : '', t.debts.some(d => d.status === 'open') ? '<span class="status open">มีหนี้</span>' : ''].join(' ');
+  const flags = [t.pending ? `<span class="status pending">${navigator.onLine ? 'กำลังบันทึก' : 'รอซิงก์'}</span>` : '', t.imageIds.length ? '📎' : '', t.debts.some(d => d.status === 'open') ? '<span class="status open">มีหนี้</span>' : ''].join(' ');
   return `<button class="tx-row" data-tx="${esc(t.transaction_id)}" ${t.pending ? 'data-pending="1"' : ''}>
     ${catIcon(t.sub || t.main)}
     <div class="tx-main"><div class="tx-title">${esc(txTitle(t))} ${flags}</div><div class="tx-sub">${esc(sub)}</div></div>
@@ -123,4 +127,5 @@ export const syncLabel = () => {
   const d = new Date(s.lastSync);
   return `ซิงก์ ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 };
+export const savingCount = () => (state.sync.saving || 0) + (navigator.onLine ? (state.outbox || []).length : 0);
 export { memberColor };

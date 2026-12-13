@@ -69,12 +69,12 @@ function secMembers(page) {
       <p class="err" id="m-err"></p>
       <div class="btn-row"><button class="btn btn-ghost" data-close>ยกเลิก</button><button class="btn btn-primary" id="m-save">บันทึก</button></div>`);
     bindColor(s.el, c => { color = c; });
-    $('#m-save', s.el).onclick = e => busy(e.currentTarget, async () => {
-      try {
-        await api.call('saveMember', { member_id: m?.member_id || uuid(), name: $('#m-name', s.el).value, color, status: m && !$('#m-active', s.el).checked ? 'inactive' : 'active', expected_version: m ? Number(m.version) : undefined });
-        s.close(); toast('บันทึกแล้ว', 'success');
-      } catch (ex) { $('#m-err', s.el).textContent = ex.message; }
-    });
+    $('#m-save', s.el).onclick = () => {
+      if (!$('#m-name', s.el).value.trim()) { $('#m-err', s.el).textContent = 'กรุณาใส่ชื่อ'; return; }
+      const payload = { member_id: m?.member_id || uuid(), name: $('#m-name', s.el).value, color, status: m && !$('#m-active', s.el).checked ? 'inactive' : 'active', expected_version: m ? Number(m.version) : undefined };
+      s.close();
+      api.background('บันทึกสมาชิก', () => api.call('saveMember', payload), { success: 'บันทึกแล้ว' }).catch(() => {});
+    };
   };
   $('#add', page)?.addEventListener('click', () => edit(null));
   $$('[data-edit]', page).forEach(b => b.onclick = () => edit(state.idx.member[b.dataset.edit]));
@@ -121,8 +121,12 @@ function secCategories(page) {
     <div class="seg"><button data-ct="expense" class="${catType === 'expense' ? 'on' : ''}">รายจ่าย</button><button data-ct="income" class="${catType === 'income' ? 'on' : ''}">รายรับ</button></div>
     <p class="hint">หมวดที่เคยใช้แล้วลบไม่ได้ (เพื่อไม่ให้ประวัติเสียหาย) ให้ใช้ "ปิดใช้งาน" แทน</p>
     ${mains.map(c => `<div class="card" style="padding:10px 14px">
-      <button class="tx-row" style="padding:6px 0;border:0" data-cat="${esc(c.category_id)}">${catIcon(c, true)}
-        <div class="tx-main"><div class="tx-title">${esc(c.name)} ${c.status !== 'active' ? '<span class="status voided">ปิดใช้งาน</span>' : ''}</div></div>${icon('edit', 'muted')}</button>
+      <div class="row" style="padding:6px 0">
+        <button class="icon-btn" style="width:46px;height:46px;border-radius:14px;box-shadow:none;background:none;padding:0" data-icon="${esc(c.category_id)}" aria-label="แก้ไอคอน ${esc(c.name)}">${catIcon(c, true)}</button>
+        <button class="tx-row" style="padding:0;border:0;min-height:46px" data-cat="${esc(c.category_id)}">
+          <div class="tx-main"><div class="tx-title">${esc(c.name)} ${c.status !== 'active' ? '<span class="status voided">ปิดใช้งาน</span>' : ''}</div></div>${icon('edit', 'muted')}</button>
+        <button class="btn btn-ghost btn-sm" data-icon="${esc(c.category_id)}">ไอคอน</button>
+      </div>
       <div class="chips" style="margin:6px 0 4px 46px">${subCats(c.category_id, true).map(sc => `<button class="chip" data-cat="${esc(sc.category_id)}" style="${sc.status !== 'active' ? 'opacity:.5;text-decoration:line-through' : ''}">${esc(sc.name)}</button>`).join('')}
         <button class="chip" data-add-sub="${esc(c.category_id)}">+ รายการย่อย</button></div></div>`).join('')}
     <button class="btn btn-soft btn-block" id="add-main" style="margin-top:14px">${icon('plus')} เพิ่มหัวข้อหลัก</button>`;
@@ -131,26 +135,84 @@ function secCategories(page) {
     let color = c?.color || state.idx.cat?.[parentId]?.color || COLORS[0];
     const s = openSheet(`<h3 class="sheet-title">${c ? 'แก้ไขหมวดหมู่' : parentId ? `เพิ่มรายการย่อยใน "${esc(state.idx.cat[parentId].name)}"` : 'เพิ่มหัวข้อหลัก'}</h3>
       <div class="field"><label>ชื่อ</label><input class="input" id="c-name" maxlength="60" value="${esc(c?.name || '')}"></div>
+      <div class="field"><span class="field-label">ไอคอน (อีโมจิ 1 ตัว)</span>
+        <div class="row"><span id="c-icon-prev"></span><input class="input" id="c-icon" style="font-size:24px;text-align:center;width:90px" value="${esc(c?.icon || '')}" placeholder="🙂" autocomplete="off">
+        <button type="button" class="btn btn-ghost btn-sm" id="c-icon-clear">ไม่ใช้ไอคอน</button></div>
+        ${emojiSuggest()}</div>
       <div class="field"><span class="field-label">สี</span>${colorPicker(color)}</div>
       ${c ? `<div class="field"><label><input type="checkbox" id="c-active" ${c.status === 'active' ? 'checked' : ''}> เปิดใช้งาน</label></div>` : ''}
       <p class="err" id="c-err"></p>
       <div class="btn-row">${c ? `<button class="btn btn-ghost" id="c-del" style="color:var(--expense)">ลบ</button>` : `<button class="btn btn-ghost" data-close>ยกเลิก</button>`}<button class="btn btn-primary" id="c-save">บันทึก</button></div>`);
-    bindColor(s.el, x => { color = x; });
-    $('#c-save', s.el).onclick = e => busy(e.currentTarget, async () => {
-      try {
-        await api.call('saveCategory', c ? { category_id: c.category_id, name: $('#c-name', s.el).value, color, status: $('#c-active', s.el).checked ? 'active' : 'inactive', expected_version: Number(c.version) }
-          : { category_id: uuid(), type: catType, parent_id: parentId || '', name: $('#c-name', s.el).value, color });
-        s.close(); toast('บันทึกแล้ว', 'success');
-      } catch (ex) { $('#c-err', s.el).textContent = ex.message; }
-    });
+    const iconIn = $('#c-icon', s.el);
+    const prev = () => { $('#c-icon-prev', s.el).innerHTML = `<span class="emoji-preview" style="background:${color}2E">${esc(iconIn.value || ($('#c-name', s.el).value || '?').slice(0, 1))}</span>`; };
+    bindEmojiInput(s.el, iconIn, prev);
+    $('#c-icon-clear', s.el).onclick = () => { iconIn.value = ''; prev(); };
+    $('#c-name', s.el).oninput = prev;
+    bindColor(s.el, x => { color = x; prev(); });
+    prev();
+    $('#c-save', s.el).onclick = () => {
+      if (!$('#c-name', s.el).value.trim()) { $('#c-err', s.el).textContent = 'กรุณาใส่ชื่อ'; return; }
+      const payload = c ? { category_id: c.category_id, name: $('#c-name', s.el).value, color, icon: iconIn.value, status: $('#c-active', s.el).checked ? 'active' : 'inactive', expected_version: Number(c.version) }
+        : { category_id: uuid(), type: catType, parent_id: parentId || '', name: $('#c-name', s.el).value, color, icon: iconIn.value };
+      s.close();
+      api.background('บันทึกหมวดหมู่', () => api.call('saveCategory', payload), { success: 'บันทึกแล้ว' }).catch(() => {});
+    };
     $('#c-del', s.el)?.addEventListener('click', e => busy(e.currentTarget, async () => {
       try { await api.call('deleteCategory', { category_id: c.category_id }); s.close(); toast('ลบแล้ว', 'success'); } catch (ex) { $('#c-err', s.el).textContent = ex.message; }
     }));
   };
   $$('[data-cat]', page).forEach(b => b.onclick = () => edit(state.idx.cat[b.dataset.cat]));
+  $$('[data-icon]', page).forEach(b => b.onclick = () => editIcon(state.idx.cat[b.dataset.icon]));
   $$('[data-add-sub]', page).forEach(b => b.onclick = () => edit(null, b.dataset.addSub));
   $('#add-main', page).onclick = () => edit(null, '');
   return { title: 'หมวดหมู่', back: true };
+}
+
+// ---------------- ไอคอนอีโมจิ ----------------
+const EMOJI_SUGGEST = ['🍜', '🍚', '🥬', '☕', '🧋', '🍱', '🧾', '💡', '💧', '📶', '📱', '🚗', '⛽', '🛣️', '🚌', '🏠', '🧹', '🔧', '💊', '🏥', '📚', '🎓', '🛍️', '👕', '🎁', '🐶', '👶', '✈️', '🎮', '💄', '💼', '💰', '💸', '🏪', '📈', '📦'];
+function emojiSuggest() {
+  return `<div class="chips" style="margin-top:10px">${EMOJI_SUGGEST.map(e => `<button type="button" class="chip" data-emoji="${e}" style="font-size:20px;padding:6px 10px;min-height:40px">${e}</button>`).join('')}</div>
+    <p class="hint">แตะเลือก หรือพิมพ์อีโมจิจากคีย์บอร์ด (iPhone: กดปุ่ม 🙂 หรือ 🌐 ที่คีย์บอร์ด)</p>`;
+}
+/** เก็บอีโมจิตัวล่าสุดที่พิมพ์ 1 ตัว (รองรับอีโมจิแบบผสม เช่น 👨‍👩‍👧 และธงชาติ) */
+export function pickEmoji(text) {
+  const str = String(text || '').trim();
+  if (!str) return '';
+  const isEmoji = g => /\p{Extended_Pictographic}|\p{Regional_Indicator}/u.test(g);
+  let parts;
+  if (window.Intl?.Segmenter) parts = Array.from(new Intl.Segmenter('th', { granularity: 'grapheme' }).segment(str), x => x.segment);
+  else parts = str.match(/\p{Regional_Indicator}{2}|\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier})?(?:\u200D\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier})?)*|./gsu) || [];
+  const emojis = parts.filter(isEmoji);
+  return emojis.length ? emojis[emojis.length - 1] : '';
+}
+function bindEmojiInput(root, input, onChange) {
+  input.addEventListener('input', () => {
+    const e = pickEmoji(input.value);
+    if (input.value && !e) toast('กรุณาใส่อีโมจิ 1 ตัว', 'error', 1800);
+    input.value = e;
+    onChange();
+  });
+  $$('[data-emoji]', root).forEach(b => b.onclick = () => { input.value = b.dataset.emoji; onChange(); });
+}
+function editIcon(c) {
+  const color = /^#[0-9A-Fa-f]{6}$/.test(c.color || '') ? c.color : '#94A3B8';
+  const s = openSheet(`<h3 class="sheet-title">ไอคอนของ "${esc(c.name)}"</h3>
+    <div class="row" style="margin-top:10px"><span id="i-prev"></span>
+      <input class="input" id="i-in" style="font-size:28px;text-align:center;width:100px" value="${esc(c.icon || '')}" placeholder="🙂" autocomplete="off" aria-label="อีโมจิ">
+      <button type="button" class="btn btn-ghost btn-sm" id="i-clear">ไม่ใช้ไอคอน</button></div>
+    ${emojiSuggest()}
+    <p class="err" id="i-err"></p>
+    <div class="btn-row"><button class="btn btn-ghost" data-close>ยกเลิก</button><button class="btn btn-primary" id="i-save">บันทึก</button></div>`);
+  const input = $('#i-in', s.el);
+  const prev = () => { $('#i-prev', s.el).innerHTML = `<span class="emoji-preview" style="background:${color}2E">${esc(input.value || c.name.slice(0, 1))}</span>`; };
+  bindEmojiInput(s.el, input, prev);
+  $('#i-clear', s.el).onclick = () => { input.value = ''; prev(); };
+  prev();
+  $('#i-save', s.el).onclick = () => {
+    const payload = { category_id: c.category_id, name: c.name, color: c.color, icon: input.value, status: c.status, expected_version: Number(c.version) };
+    s.close();
+    api.background('เปลี่ยนไอคอน', () => api.call('saveCategory', payload), { success: 'เปลี่ยนไอคอนแล้ว' }).catch(() => {});
+  };
 }
 
 // ---------------- Tag ----------------
@@ -168,10 +230,12 @@ function secTags(page) {
       <p class="err" id="t-err"></p>
       <div class="btn-row">${t ? `<button class="btn btn-ghost" id="t-del" style="color:var(--expense)">ลบ</button>` : `<button class="btn btn-ghost" data-close>ยกเลิก</button>`}<button class="btn btn-primary" id="t-save">บันทึก</button></div>`);
     bindColor(s.el, x => { color = x; });
-    $('#t-save', s.el).onclick = e => busy(e.currentTarget, async () => {
-      try { await api.call('saveTag', { tag_id: t?.tag_id || uuid(), name: $('#t-name', s.el).value, color, expected_version: t ? Number(t.version) : undefined }); s.close(); toast('บันทึกแล้ว', 'success'); }
-      catch (ex) { $('#t-err', s.el).textContent = ex.message; }
-    });
+    $('#t-save', s.el).onclick = () => {
+      if (!$('#t-name', s.el).value.trim()) { $('#t-err', s.el).textContent = 'กรุณาใส่ชื่อ Tag'; return; }
+      const payload = { tag_id: t?.tag_id || uuid(), name: $('#t-name', s.el).value, color, expected_version: t ? Number(t.version) : undefined };
+      s.close();
+      api.background('บันทึก Tag', () => api.call('saveTag', payload), { success: 'บันทึกแล้ว' }).catch(() => {});
+    };
     $('#t-del', s.el)?.addEventListener('click', async () => {
       if (!(await confirmDialog(`ลบ Tag "${t.name}"? รายการเก่าที่ติด Tag นี้จะยังแสดงชื่อแบบขีดฆ่า`, { danger: true, ok: 'ลบ' }))) return;
       try { await api.call('deleteTag', { tag_id: t.tag_id }); s.close(); toast('ลบแล้ว', 'success'); } catch (ex) { toast(ex.message, 'error'); }

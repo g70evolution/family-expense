@@ -2,7 +2,7 @@
 import { $, $$, esc, icon, toast } from './util.js';
 import { state, on, loadCachedData, debtPairs, settings } from './store.js';
 import * as api from './api.js';
-import { syncLabel } from './components.js';
+import { syncLabel, savingCount } from './components.js';
 import { renderHome } from './views/home.js';
 import { renderHistory } from './views/history.js';
 import { renderForm } from './views/form.js';
@@ -89,8 +89,10 @@ function renderTopbar(title, showBack) {
   tb.innerHTML = `
     ${showBack ? `<button class="icon-btn" id="tb-back" aria-label="ย้อนกลับ">${icon('back')}</button>` : ''}
     <h1 class="ellipsis">${esc(title)}</h1>
+    <span class="sync-pill saving-pill ${savingCount() ? '' : 'hidden'}" id="tb-saving" role="status" aria-live="polite"><span class="spinner" style="width:12px;height:12px;border-width:2px"></span><span id="saving-text">กำลังบันทึก</span></span>
     <button class="sync-pill ${esc(state.sync.status)}" id="tb-sync" aria-label="สถานะการซิงก์"><span class="sync-dot"></span><span id="sync-text">${esc(syncLabel())}</span></button>
     <button class="icon-btn" id="tb-debts" aria-label="เคลียร์หนี้">${icon('debt')}${pairs.length ? `<span class="badge">${pairs.length}</span>` : ''}</button>`;
+  tb.classList.toggle('is-saving', !!savingCount());
   $('#tb-back')?.addEventListener('click', () => back());
   $('#tb-sync').addEventListener('click', async () => {
     try { await api.flushOutbox(); await api.refresh(true); toast('ซิงก์ข้อมูลล่าสุดแล้ว', 'success'); } catch (e) { toast(e.message, 'error'); }
@@ -99,6 +101,13 @@ function renderTopbar(title, showBack) {
 }
 
 function updateSyncPill() {
+  const sv = $('#tb-saving');
+  if (sv) {
+    const n = savingCount();
+    sv.classList.toggle('hidden', !n);
+    $('#topbar')?.classList.toggle('is-saving', !!n);
+    $('#saving-text').textContent = n > 1 ? `กำลังบันทึก ${n}` : 'กำลังบันทึก';
+  }
   const pill = $('#tb-sync');
   if (!pill) return;
   pill.className = `sync-pill ${state.sync.status}`;

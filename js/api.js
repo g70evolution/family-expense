@@ -144,40 +144,76 @@ export async function uploadImages(images) {
  * บันทึกรายการใหม่: ถ้าออฟไลน์ → เข้าคิว แล้วส่งให้อัตโนมัติเมื่อออนไลน์
  * images: [{id}|{dataUrl}]
  */
+/**
+ * บันทึกรายการใหม่แบบไม่ต้องรอ: เข้าคิวในเครื่องทันที (แสดงในรายการเป็น "กำลังบันทึก")
+ * แล้วส่งขึ้น Google Sheets เบื้องหลัง; ถ้าออฟไลน์จะส่งให้เองเมื่อออนไลน์
+ * images: [{id}|{dataUrl}]
+ */
 export async function saveTransactionQueued(payload, images) {
+  await outboxPut({ id: payload.transaction.transaction_id, action: 'saveTransaction', payload, images, createdAt: Date.now() });
+  await loadOutbox();
+  flushOutbox();
+  return { queued: true, offline: !navigator.onLine };
+}
+
+let flushing = false, flushAgain = false;
+export async function flushOutbox() {
+  if (!getSession() || !navigator.onLine) return;
+  if (flushing) { flushAgain = true; return; }
+  flushing = true;
+  setSaving(+1);
   try {
-    payload.transaction.image_ids = await uploadImages(images);
-    return await call('saveTransaction', payload);
-  } catch (e) {
-    if (e.code !== 'NETWORK' || payload.expected_version != null) throw e;
-    await outboxPut({ id: payload.transaction.transaction_id, action: 'saveTransaction', payload, images, createdAt: Date.now() });
+    do {
+      flushAgain = false;
+      const items = (await outboxAll()).sort((a, b) => a.createdAt - b.createdAt);
+      for (const item of items) {
+        try {
+          item.payload.transaction.image_ids = await uploadImages(item.images || []);
+          await call(item.action, item.payload);
+          await outboxDel(item.id);
+          await loadOutbox();
+        } catch (e) {
+          if (e.code === 'NETWORK' || e.code === 'BUSY' || e.code === 'UNAUTHORIZED') { flushAgain = false; break; }
+          // ข้อมูลไม่ผ่านการตรวจสอบที่เซิร์ฟเวอร์ → เอาออกจากคิวแต่แจ้งผู้ใช้
+          await outboxDel(item.id);
+          toast(`บันทึก "${item.payload.transaction.title || 'รายการ'}" ไม่สำเร็จ: ${e.message}`, 'error', 7000);
+        }
+      }
+    } while (flushAgain);
+  } finally {
+    flushing = false;
+    setSaving(-1);
     await loadOutbox();
-    return { queued: true };
   }
 }
 
-let flushing = false;
-export async function flushOutbox() {
-  if (flushing || !getSession() || !navigator.onLine) return;
-  flushing = true;
-  try {
-    const items = (await outboxAll()).sort((a, b) => a.createdAt - b.createdAt);
-    for (const item of items) {
-      try {
-        item.payload.transaction.image_ids = await uploadImages(item.images || []);
-        await call(item.action, item.payload);
-        await outboxDel(item.id);
-      } catch (e) {
-        if (e.code === 'NETWORK' || e.code === 'BUSY' || e.code === 'UNAUTHORIZED') break;
-        // ข้อมูลไม่ผ่านการตรวจสอบ → เอาออกจากคิวแต่แจ้งผู้ใช้
-        await outboxDel(item.id);
-        toast(`รายการที่บันทึกตอนออฟไลน์ส่งไม่สำเร็จ: ${e.message}`, 'error', 6000);
-      }
-    }
-  } finally {
-    flushing = false;
-    await loadOutbox();
-  }
+// ---------------- บันทึกเบื้องหลัง ----------------
+function setSaving(delta) {
+  state.sync.saving = Math.max(0, (state.sync.saving || 0) + delta);
+  emit('sync');
+}
+
+let bgChain = Promise.resolve();
+/**
+ * ปิดหน้าจอได้ทันที แล้วทำงานบันทึกต่อเบื้องหลังตามลำดับ (ทีละงาน เพื่อไม่ให้ชนกัน)
+ * label: ชื่องานสำหรับแจ้งเตือนเมื่อไม่สำเร็จ, success: ข้อความเมื่อสำเร็จ (ไม่บังคับ)
+ */
+export function background(label, fn, { success, onError, ack = true } = {}) {
+  if (ack) toast('รับคำสั่งแล้ว กำลังบันทึก…', 'info', 1600);
+  setSaving(+1);
+  const run = bgChain.then(async () => {
+    try {
+      const r = await fn();
+      if (success) toast(success, 'success', 1800);
+      return r;
+    } catch (e) {
+      toast(`${label}ไม่สำเร็จ: ${e.message}`, 'error', 7000);
+      if (onError) onError(e);
+      throw e;
+    } finally { setSaving(-1); }
+  });
+  bgChain = run.catch(() => {});
+  return run;
 }
 
 export async function discardOutboxItem(id) { await outboxDel(id); await loadOutbox(); }

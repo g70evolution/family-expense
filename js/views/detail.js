@@ -1,5 +1,5 @@
 import { $, $$, esc, icon, money, baht, dmy, dmyTime, openSheet, confirmDialog, toast, busy } from '../util.js';
-import { state, enrich, txTitle, memberName, userLabel, canEdit, tag } from '../store.js';
+import { state, enrich, txTitle, memberName, userLabel, canEdit, tag, emit } from '../store.js';
 import * as api from '../api.js';
 import { tagPills } from '../components.js';
 import { go } from '../app.js';
@@ -96,15 +96,19 @@ export function renderDetail(page, params) {
   $('#del', page)?.addEventListener('click', async () => {
     const hasDebt = debts.length > 0;
     if (!(await confirmDialog(`ลบรายการ "${txTitle(t)}" ${baht(t.amount)}?${hasDebt ? '\nหนี้ที่เกิดจากรายการนี้จะถูกปรับตามไปด้วย' : ''}`, { danger: true, ok: 'ลบรายการ', title: 'ยืนยันการลบ' }))) return;
-    try {
+    // ซ่อนรายการทันที แล้วลบเบื้องหลัง
+    const unhide = () => { state.hiddenTx.delete(t.transaction_id); emit('data'); };
+    state.hiddenTx.add(t.transaction_id);
+    go('/history', { replace: true });
+    api.background('ลบรายการ', async () => {
       let res = await api.call('deleteTransaction', { transaction_id: t.transaction_id, expected_version: Number(t.version) });
       if (res.needs_confirm) {
-        if (!(await confirmDialog(res.message, { danger: true, ok: 'ยืนยันการลบ', title: 'มีการชำระหนี้แล้ว' }))) return;
+        if (!(await confirmDialog(res.message, { danger: true, ok: 'ยืนยันการลบ', title: 'มีการชำระหนี้แล้ว' }))) { unhide(); toast('ยกเลิกการลบแล้ว'); return res; }
         res = await api.call('deleteTransaction', { transaction_id: t.transaction_id, expected_version: Number(t.version), confirm: true });
       }
-      toast('ลบรายการแล้ว', 'success');
-      go('/history', { replace: true });
-    } catch (e) { toast(e.message, 'error', 5000); }
+      state.hiddenTx.delete(t.transaction_id);
+      return res;
+    }, { success: 'ลบรายการแล้ว', onError: unhide }).catch(() => {});
   });
   return { title: 'รายละเอียด' };
 }

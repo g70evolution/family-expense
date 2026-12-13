@@ -26,7 +26,7 @@ function newDraft() {
   const ids = members().map(m => m.member_id);
   return {
     mode: 'create', txId: uuid(), type: 'expense', amount: '', category_id: '', subcategory_id: '', title: '', date: todayISO(), note: '',
-    tagIds: [], images: [], memberIds: ids, percents: equalPercents(ids), payerMode: 'single', payer: myMember(), payAmounts: {}, goal_id: ''
+    tagIds: [], images: [], memberIds: ids, percents: equalPercents(ids), payerMode: 'multi', payAuto: true, payer: myMember(), payAmounts: {}, goal_id: ''
   };
 }
 
@@ -42,6 +42,8 @@ function draftFromTx(t, { keepId }) {
   if (t.payers.length === 1) { d.payerMode = 'single'; d.payer = t.payers[0].member_id; }
   else if (t.payers.length > 1) {
     d.payerMode = 'multi';
+    // แก้ไขรายการเดิม = คงยอดเดิม; บันทึกด่วน = แบ่งเท่ากันตามยอดใหม่
+    d.payAuto = !keepId;
     d.payAmounts = Object.fromEntries(t.payers.map(p => [p.member_id, String(p.paid_amount)]));
   }
   if (keepId) {
@@ -71,9 +73,39 @@ export function startGoalPayForm(goal) {
   d.title = goal.name;
   const gm = parseArr(goal.member_ids).filter(id => members().some(m => m.member_id === id));
   if (gm.length) { d.memberIds = gm; d.percents = equalPercents(gm); }
+  // ผู้จ่าย = ยอดที่แต่ละคนสะสมไว้จริง (ล็อกไว้ไม่ให้แก้)
+  const c = goalContributions(goal.goal_id);
+  if (c.known && c.total > 0) {
+    d.amount = String(fromS(c.total));
+    d.payerMode = 'multi'; d.payAuto = false; d.lockPayers = true; d.lockAmount = true;
+    d.payAmounts = Object.fromEntries(Object.entries(c.by).map(([m, v]) => [m, String(fromS(v))]));
+  }
   state.formDraft = d;
   state.formReset = false;
   go('/add');
+}
+
+/** ยอดสะสมแยกตามผู้ชำระ (สตางค์) */
+export function goalContributions(goalId) {
+  const by = {};
+  let known = true, total = 0;
+  (state.idx.histByGoal?.[goalId] || []).forEach(h => {
+    total += toS(h.amount);
+    const cs = parseArr(h.contributions);
+    if (!cs.length) { known = false; return; }
+    cs.forEach(c => { by[c.member_id] = (by[c.member_id] || 0) + toS(c.amount); });
+  });
+  return { by, known, total };
+}
+
+/** โหมด "หลายคนช่วยกันจ่าย" อัตโนมัติ: แบ่งยอดเท่ากันในสมาชิกที่เกี่ยวข้อง */
+function applyAutoPay(d) {
+  if (d.payerMode !== 'multi' || !d.payAuto) return;
+  const amount = parseAmount(d.amount);
+  const ids = d.memberIds.length ? d.memberIds : members().map(m => m.member_id);
+  if (!(amount > 0)) { d.payAmounts = Object.fromEntries(ids.map(id => [id, ''])); return; }
+  const eq = equalPercents(ids);
+  d.payAmounts = Object.fromEntries(splitShares(amount, ids.map(id => ({ member_id: id, percent: eq[id] }))).map(x => [x.member_id, String(x.share)]));
 }
 
 export function renderForm(page, params) {
@@ -111,7 +143,8 @@ function draw(page, d) {
       <button data-type="income" class="${!isExp ? 'on income' : ''}">รายรับ</button></div>` : ''}
     <div class="amount-wrap">
       <div class="cur">จำนวนเงิน (บาท)</div>
-      <input class="amount-input num ${isExp ? 'expense' : 'income'}" id="amount" inputmode="decimal" placeholder="0" value="${esc(d.amount)}" autocomplete="off">
+      <input class="amount-input num ${isExp ? 'expense' : 'income'}" id="amount" inputmode="decimal" placeholder="0" value="${esc(d.amount)}" autocomplete="off" ${d.lockAmount ? 'readonly' : ''}>
+      ${d.lockAmount ? '<div class="tiny muted">เท่ากับยอดเงินสะสมทั้งหมด</div>' : ''}
     </div>
 
     <div class="field"><span class="field-label">หัวข้อหลัก</span>
@@ -190,6 +223,7 @@ function splitHtml(d) {
 }
 
 function payerHtml(d, editMembers) {
+  applyAutoPay(d);
   const amount = Number(d.amount) || 0;
   let preview = '';
   const v = currentPayers(d);
@@ -201,11 +235,18 @@ function payerHtml(d, editMembers) {
       : `<div class="debt-preview none">ไม่เกิดหนี้ระหว่างสมาชิก</div>`;
   }
   const sumPaid = Object.values(d.payAmounts).reduce((s, x) => s + toS(x), 0);
+  if (d.lockPayers) {
+    return `<div class="field"><span class="field-label">ใครเป็นคนจ่าย? (ตามยอดเงินสะสมของแต่ละคน)</span>
+      <div class="card" style="padding:4px 14px">${Object.entries(d.payAmounts).map(([id, v]) => `<div class="kv"><span class="k">${esc(memberName(id))}</span><span class="v num"><b>${baht(v, { decimals: 2 })}</b></span></div>`).join('')}</div>
+      <p class="hint">ยอดนี้มาจากประวัติการเพิ่มเงินสะสม แก้ไม่ได้ เพื่อให้ตรงกับเงินที่แต่ละคนออกจริง</p>${preview}</div>`;
+  }
   return `<div class="field"><span class="field-label">ใครเป็นคนจ่าย?</span>
     <div class="chips">
       ${editMembers.map(m => `<button type="button" class="chip ${d.payerMode === 'single' && d.payer === m.member_id ? 'on' : ''}" data-payer="${esc(m.member_id)}">${esc(m.name)}จ่ายทั้งหมด</button>`).join('')}
       <button type="button" class="chip ${d.payerMode === 'multi' ? 'on' : ''}" data-payer="multi">หลายคนช่วยกันจ่าย</button>
     </div>
+    ${d.payerMode === 'multi' ? `<div class="row between" style="margin-top:8px"><span class="hint" style="margin:0">${d.payAuto ? 'แบ่งจ่ายเท่ากันอัตโนมัติ — แก้ยอดของแต่ละคนได้' : 'กำหนดยอดเอง'}</span>
+      ${d.payAuto ? '' : `<button type="button" class="link-btn small" data-pay-equal>แบ่งจ่ายเท่ากัน</button>`}</div>` : ''}
     ${d.payerMode === 'multi' ? `<div class="card" style="padding:4px 14px;margin-top:10px">
       ${editMembers.map(m => `<div class="split-row"><span class="grow"><b>${esc(m.name)}</b> จ่าย</span>
         <input class="input pct num" style="width:130px" inputmode="decimal" data-pay="${esc(m.member_id)}" value="${esc(d.payAmounts[m.member_id] || '')}" placeholder="0"><span>฿</span>
@@ -217,6 +258,7 @@ function payerHtml(d, editMembers) {
 }
 
 function currentPayers(d) {
+  if (d.payAuto && d.payerMode === 'multi') { d = { ...d }; applyAutoPay(d); }
   const amount = toS(d.amount);
   if (d.payerMode === 'single') return { ok: !!d.payer, payers: d.payer ? [{ member_id: d.payer, amount: fromS(amount) }] : [] };
   const payers = Object.entries(d.payAmounts).filter(([, v]) => toS(v) > 0).map(([id, v]) => ({ member_id: id, amount: fromS(toS(v)) }));
@@ -296,15 +338,15 @@ function bindDeps(page, d) {
     };
   });
   $$('[data-payer]', page).forEach(b => b.onclick = () => {
-    if (b.dataset.payer === 'multi') {
-      d.payerMode = 'multi';
-      if (!Object.keys(d.payAmounts).length && d.payer) d.payAmounts = { [d.payer]: d.amount };
-    } else { d.payerMode = 'single'; d.payer = b.dataset.payer; }
+    if (b.dataset.payer === 'multi') { d.payerMode = 'multi'; d.payAuto = true; }
+    else { d.payerMode = 'single'; d.payer = b.dataset.payer; }
     drawDeps(page, d);
   });
-  $$('[data-pay]', page).forEach(inp => inp.onchange = () => { d.payAmounts[inp.dataset.pay] = inp.value.replace(/[^\d.]/g, ''); drawDeps(page, d); });
+  $$('[data-pay]', page).forEach(inp => inp.onchange = () => { d.payAuto = false; d.payAmounts[inp.dataset.pay] = inp.value.replace(/[^\d.]/g, ''); drawDeps(page, d); });
+  $('[data-pay-equal]', page)?.addEventListener('click', () => { d.payAuto = true; drawDeps(page, d); });
   $$('[data-fill]', page).forEach(b => b.onclick = () => {
     const id = b.dataset.fill;
+    d.payAuto = false;
     const others = Object.entries(d.payAmounts).filter(([k]) => k !== id).reduce((s, [, v]) => s + toS(v), 0);
     d.payAmounts[id] = String(Math.max(0, fromS(toS(d.amount) - others)));
     drawDeps(page, d);
@@ -389,45 +431,35 @@ function review(page, d) {
     ${isExp ? (pairs.length ? `<div class="debt-preview">${pairs.map(x => `${esc(memberName(x.debtor))}ต้องคืนเงินให้${esc(memberName(x.creditor))} ${baht(x.amount)}`).join('<br>')}</div>` : `<div class="debt-preview none">ไม่เกิดหนี้ระหว่างสมาชิก</div>`) : ''}
     <p class="err" id="rv-err"></p>
     <div class="btn-row"><button class="btn btn-ghost" data-close>แก้ไข</button><button class="btn ${isExp ? 'btn-primary' : 'btn-income'}" id="confirm-save">${icon('check')} ยืนยันบันทึก</button></div>`);
-  $('#confirm-save', s.el).onclick = e => busy(e.currentTarget, () => submit(d, p, s));
+  $('#confirm-save', s.el).onclick = e => { e.currentTarget.disabled = true; submit(d, p, s); };
 }
 
+/** ปิดหน้าทันที แล้วบันทึกต่อเบื้องหลัง (ป้าย "กำลังบันทึก" มุมขวาบน) */
 async function submit(d, p, sheet) {
-  try {
-    if (d.mode === 'create') {
-      const res = await api.saveTransactionQueued(p, d.images);
-      sheet.close();
-      state.formDraft = null;
-      toast(res.queued ? 'ออฟไลน์: บันทึกไว้ในเครื่องแล้ว จะส่งให้อัตโนมัติเมื่อออนไลน์' : res.duplicate ? 'รายการนี้บันทึกไปแล้ว' : 'บันทึกเรียบร้อย', res.queued ? 'info' : 'success', res.queued ? 4500 : 2200);
-      go('/home', { replace: true });
-      return;
-    }
+  sheet.close();
+  state.formDraft = null;
+  if (d.mode === 'create') {
+    go('/home', { replace: true });
+    const res = await api.saveTransactionQueued(p, d.images);
+    toast(res.offline ? 'ออฟไลน์: บันทึกไว้ในเครื่องแล้ว จะส่งให้อัตโนมัติเมื่อออนไลน์' : 'รับคำสั่งแล้ว กำลังบันทึก…', 'info', res.offline ? 4500 : 1600);
+    return;
+  }
+  if (d.mode === 'goal') {
+    go('/goal/' + d.goal_id, { replace: true });
+    api.background('จ่ายเป้าหมาย', async () => {
+      p.transaction.image_ids = await api.uploadImages(d.images);
+      return api.call('payGoal', { goal_id: d.goal_id, expected_version: Number(d.goal.version), ...p });
+    }, { success: 'จ่ายเป้าหมายและบันทึกรายจ่ายแล้ว' }).catch(() => {});
+    return;
+  }
+  go('/tx/' + d.txId, { replace: true });
+  api.background('บันทึกการแก้ไข', async () => {
     p.transaction.image_ids = await api.uploadImages(d.images);
-    if (d.mode === 'goal') {
-      const res = await api.call('payGoal', { goal_id: d.goal_id, expected_version: Number(d.goal.version), ...p });
-      sheet.close();
-      state.formDraft = null;
-      toast(res.duplicate ? 'เป้าหมายนี้จ่ายไปแล้ว' : 'จ่ายเป้าหมายและบันทึกรายจ่ายแล้ว', 'success');
-      go('/goal/' + d.goal_id, { replace: true });
-      return;
-    }
     let res = await api.call('saveTransaction', p);
     if (res.needs_confirm) {
-      sheet.close();
-      if (!(await confirmDialog(res.message, { title: 'รายการนี้มีการชำระหนี้แล้ว', ok: 'ยืนยันการแก้ไข' }))) return;
+      if (!(await confirmDialog(res.message, { title: 'รายการนี้มีการชำระหนี้แล้ว', ok: 'ยืนยันการแก้ไข' }))) { toast('ยกเลิกการแก้ไขแล้ว'); return res; }
       res = await api.call('saveTransaction', { ...p, confirm: true });
-    } else sheet.close();
-    state.formDraft = null;
-    toast('บันทึกการแก้ไขแล้ว', 'success');
-    go('/tx/' + d.txId, { replace: true });
-  } catch (e) {
-    const el = $('#rv-err', sheet.el);
-    if (el && el.isConnected) el.textContent = e.message; else toast(e.message, 'error', 5000);
-    if (e.code === 'CONFLICT') {
-      sheet.close();
-      state.formDraft = null;
-      toast(e.message, 'error', 6000);
-      if (d.mode === 'edit') go('/tx/' + d.txId, { replace: true });
     }
-  }
+    return res;
+  }, { success: 'บันทึกการแก้ไขแล้ว' }).catch(() => {});
 }

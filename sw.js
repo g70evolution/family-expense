@@ -1,5 +1,5 @@
 // Service Worker: เก็บไฟล์หน้าแอปไว้ในเครื่อง เปิดได้แม้ออฟไลน์ (ข้อมูลยังมาจาก API)
-const VERSION = 'fet-v1.1.0';
+const VERSION = 'fet-v1.2.0';
 const ASSETS = [
   './', 'index.html', 'config.js', 'manifest.webmanifest', 'css/app.css',
   'js/app.js', 'js/api.js', 'js/store.js', 'js/util.js', 'js/components.js',

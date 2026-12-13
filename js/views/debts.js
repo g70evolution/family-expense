@@ -102,7 +102,7 @@ function historyList(d) {
 
 async function voidPayment(id) {
   if (!(await confirmDialog('ยกเลิกการชำระ/การหักลบนี้? ยอดหนี้คงเหลือจะกลับมาเหมือนก่อนชำระ (ประวัติยังเก็บไว้เป็น "ยกเลิกแล้ว")', { danger: true, ok: 'ยกเลิกการชำระ' }))) return;
-  try { await api.call('voidDebtPayment', { debt_payment_id: id }); toast('ยกเลิกแล้ว', 'success'); } catch (e) { toast(e.message, 'error'); }
+  api.background('ยกเลิกการชำระ', () => api.call('voidDebtPayment', { debt_payment_id: id }), { success: 'ยกเลิกแล้ว' }).catch(() => {});
 }
 
 /** ชำระหนี้: { debt } = รายการเดียว, { debtor, creditor } = ไล่ตัดหลายรายการ (เก่าสุดก่อน) */
@@ -147,21 +147,22 @@ export function openDebtPay({ debt, debtor, creditor }) {
     $('#proof', s.el).innerHTML = `<div class="thumb" style="background-image:url(${image})"><button type="button" id="rm-proof">${icon('x')}</button></div>`;
     $('#rm-proof', s.el).onclick = () => { image = null; $('#proof', s.el).innerHTML = '<span class="small muted">ลบรูปแล้ว</span>'; };
   };
-  $('#pay-ok', s.el).onclick = e => busy(e.currentTarget, async () => {
+  $('#pay-ok', s.el).onclick = () => {
     const v = String(amt.value).trim();
     const err = $('#pay-err', s.el);
     if (!/^\d+(\.\d{1,2})?$/.test(v) || Number(v) <= 0) { err.textContent = 'กรุณากรอกจำนวนเงินให้ถูกต้อง'; return; }
     if (toS(v) > toS(max)) { err.textContent = `ห้ามชำระเกินยอดหนี้คงเหลือ (${money(max, { decimals: 2 })} บาท)`; return; }
-    try {
-      const imageIds = image ? await api.uploadImages([{ dataUrl: image }]) : [];
-      await api.call('payDebt', {
-        group_id: groupId, debt_id: debt ? debt.debt_id : undefined, debtor_member_id: debtor, creditor_member_id: creditor,
-        amount: Number(v), payment_date: $('#pay-date', s.el).value || todayISO(), note: $('#pay-note', s.el).value, image_id: imageIds[0] || ''
-      });
-      s.close();
-      toast(toS(v) === toS(max) ? 'ชำระครบแล้ว' : 'บันทึกการชำระแล้ว', 'success');
-    } catch (ex) { err.textContent = ex.message; }
-  });
+    const payload = {
+      group_id: groupId, debt_id: debt ? debt.debt_id : undefined, debtor_member_id: debtor, creditor_member_id: creditor,
+      amount: Number(v), payment_date: $('#pay-date', s.el).value || todayISO(), note: $('#pay-note', s.el).value
+    };
+    const img = image;
+    s.close();
+    api.background('บันทึกการชำระ', async () => {
+      const imageIds = img ? await api.uploadImages([{ dataUrl: img }]) : [];
+      return api.call('payDebt', { ...payload, image_id: imageIds[0] || '' });
+    }, { success: toS(v) === toS(max) ? 'ชำระครบแล้ว' : 'บันทึกการชำระแล้ว' }).catch(() => {});
+  };
 }
 
 function openOffset(p) {
@@ -181,11 +182,10 @@ function openOffset(p) {
     <div class="field"><label>หมายเหตุ</label><input class="input" id="off-note" maxlength="500"></div>
     <p class="err" id="off-err"></p>
     <div class="btn-row"><button class="btn btn-ghost" data-close>ยกเลิก</button><button class="btn btn-primary" id="off-ok">ยืนยันหักลบ</button></div>`);
-  $('#off-ok', s.el).onclick = e => busy(e.currentTarget, async () => {
-    try {
-      await api.call('offsetDebts', { settlement_id: sid, member_a: p.a, member_b: p.b, settlement_date: todayISO(), note: $('#off-note', s.el).value, expected_offset: off });
-      s.close();
-      toast(`หักลบหนี้ ${money(off)} บาทแล้ว`, 'success');
-    } catch (ex) { $('#off-err', s.el).textContent = ex.message; }
-  });
+  $('#off-ok', s.el).onclick = () => {
+    const note = $('#off-note', s.el).value;
+    s.close();
+    api.background('หักลบหนี้', () => api.call('offsetDebts', { settlement_id: sid, member_a: p.a, member_b: p.b, settlement_date: todayISO(), note, expected_offset: off }),
+      { success: `หักลบหนี้ ${money(off)} บาทแล้ว` }).catch(() => {});
+  };
 }

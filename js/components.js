@@ -1,5 +1,5 @@
 // ชิ้นส่วน UI ที่ใช้ร่วมกัน
-import { esc, money, baht, monthLabel, icon, dmy, dayLabel } from './util.js';
+import { esc, money, baht, monthLabel, icon, dmy, dayLabel, toast, $$ } from './util.js';
 import { state, members, memberName, memberColor, txTitle, amountFor, tag, userLabel } from './store.js';
 
 const firstChar = s => Array.from(String(s || '?').replace(/^[\sะ-๎]+/, ''))[0] || '?';
@@ -98,23 +98,24 @@ export function barList(items, color) {
     <div class="bar"><div style="width:${(x.value / max) * 100}%;background:${esc(x.color || color)}"></div></div></div>`).join('')}</div>`;
 }
 
-/** กราฟแท่งรายรับ/รายจ่ายหลายเดือน */
+/** กราฟแท่งรายรับ / รายจ่าย / เก็บเงิน หลายเดือน */
 export function incomeExpenseBars(months) {
-  const W = 340, H = 150, pad = 22, bw = 13;
-  const max = Math.max(...months.flatMap(m => [m.income, m.expense]), 1);
+  const W = 340, H = 150, pad = 22, bw = 10;
+  const max = Math.max(...months.flatMap(m => [m.income, m.expense, m.saved || 0]), 1);
   const step = (W - pad) / months.length;
   const y = v => H - 22 - (v / max) * (H - 36);
   const bars = months.map((m, i) => {
     const x = pad + i * step + step / 2;
-    return `<rect x="${x - bw - 1}" y="${y(m.income)}" width="${bw}" height="${H - 22 - y(m.income)}" rx="4" fill="var(--income)"/>
-      <rect x="${x + 1}" y="${y(m.expense)}" width="${bw}" height="${H - 22 - y(m.expense)}" rx="4" fill="var(--expense)"/>
+    return `<rect x="${x - bw * 1.5 - 1}" y="${y(m.income)}" width="${bw}" height="${H - 22 - y(m.income)}" rx="3" fill="var(--income)"/>
+      <rect x="${x - bw / 2}" y="${y(m.expense)}" width="${bw}" height="${H - 22 - y(m.expense)}" rx="3" fill="var(--expense)"/>
+      <rect x="${x + bw / 2 + 1}" y="${y(m.saved || 0)}" width="${bw}" height="${H - 22 - y(m.saved || 0)}" rx="3" fill="var(--primary)"/>
       <text x="${x}" y="${H - 5}" text-anchor="middle" font-size="11" fill="${m.current ? 'var(--text)' : 'var(--muted)'}" font-weight="${m.current ? 700 : 400}">${esc(m.label)}</text>`;
   }).join('');
   const grid = [0.5, 1].map(f => `<line x1="${pad}" x2="${W}" y1="${y(max * f)}" y2="${y(max * f)}" stroke="var(--line)" stroke-dasharray="3 4"/>
     <text x="0" y="${y(max * f) + 4}" font-size="9.5" fill="var(--muted)">${shortNum(max * f)}</text>`).join('');
-  return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="กราฟรายรับรายจ่าย">${grid}${bars}</svg>
-    <div class="row small muted" style="justify-content:center;gap:16px"><span class="row" style="gap:6px"><span class="sw" style="width:10px;height:10px;border-radius:3px;background:var(--income)"></span>รายรับ</span>
-    <span class="row" style="gap:6px"><span class="sw" style="width:10px;height:10px;border-radius:3px;background:var(--expense)"></span>รายจ่าย</span></div>`;
+  const key = (c, l) => `<span class="row" style="gap:6px"><span class="sw" style="width:10px;height:10px;border-radius:3px;background:${c}"></span>${l}</span>`;
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="กราฟรายรับ รายจ่าย และเงินเก็บ">${grid}${bars}</svg>
+    <div class="row small muted" style="justify-content:center;gap:16px">${key('var(--income)', 'รายรับ')}${key('var(--expense)', 'รายจ่าย')}${key('var(--primary)', 'เก็บเงิน')}</div>`;
 }
 function shortNum(n) { return n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? Math.round(n / 1e3) + 'k' : Math.round(n); }
 
@@ -127,5 +128,47 @@ export const syncLabel = () => {
   const d = new Date(s.lastSync);
   return `ซิงก์ ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 };
+// ---------- อีโมจิ (ใช้ร่วมกันหลายหน้า) ----------
+export const EMOJI_SUGGEST = ['🍜', '🍚', '🥬', '☕', '🧋', '🍱', '🧾', '💡', '💧', '📶', '📱', '🚗', '⛽', '🛣️', '🚌', '🏠', '🧹', '🔧', '💊', '🏥', '📚', '🎓', '🛍️', '👕', '🎁', '🐶', '👶', '✈️', '🎮', '💄', '💼', '💰', '💸', '🏪', '📈', '📦'];
+export function emojiSuggest(list = EMOJI_SUGGEST) {
+  return `<div class="chips" style="margin-top:10px">${list.map(e => `<button type="button" class="chip" data-emoji="${e}" style="font-size:20px;padding:6px 10px;min-height:40px">${e}</button>`).join('')}</div>
+    <p class="hint">แตะเลือก หรือพิมพ์อีโมจิจากคีย์บอร์ด (iPhone: กดปุ่ม 🙂 หรือ 🌐 ที่คีย์บอร์ด)</p>`;
+}
+/** เก็บอีโมจิตัวล่าสุดที่พิมพ์ 1 ตัว (รองรับอีโมจิแบบผสม เช่น 👨‍👩‍👧 และธงชาติ) */
+export function pickEmoji(text) {
+  const str = String(text || '').trim();
+  if (!str) return '';
+  const isEmoji = g => /\p{Extended_Pictographic}|\p{Regional_Indicator}/u.test(g);
+  let parts;
+  if (window.Intl?.Segmenter) parts = Array.from(new Intl.Segmenter('th', { granularity: 'grapheme' }).segment(str), x => x.segment);
+  else parts = str.match(/\p{Regional_Indicator}{2}|\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier})?(?:\u200D\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier})?)*|./gsu) || [];
+  const emojis = parts.filter(isEmoji);
+  return emojis.length ? emojis[emojis.length - 1] : '';
+}
+export function bindEmojiInput(root, input, onChange) {
+  input.addEventListener('input', () => {
+    const e = pickEmoji(input.value);
+    if (input.value && !e) toast('กรุณาใส่อีโมจิ 1 ตัว', 'error', 1800);
+    input.value = e;
+    onChange();
+  });
+  $$('[data-emoji]', root).forEach(b => b.onclick = () => { input.value = b.dataset.emoji; onChange(); });
+}
+
+export const POT_EMOJI = ['👛', '🐷', '📈', '🎯', '💰', '💵', '🏦', '🪙', '🥇', '🆘', '✈️', '🏖️', '🎓', '👶', '🏠', '🚗', '💍', '🎁', '📊', '💹'];
+
+/** ไอคอนสมาชิก (ตั้งได้ในหน้าสมาชิก; ค่าเริ่มต้น เจม 👨 ฉัตร 👩) */
+export const memberIcon = id => state.idx.member?.[id]?.icon || '👤';
+
+/** ป้ายเจ้าของกระปุก: 🏠 ใช้ร่วมกัน หรือ 👨/👩 ชื่อเจ้าของ */
+export function ownerTag(g, withText = true) {
+  if (!g.owner_member_id) return `<span class="owner-tag shared" title="ใช้ร่วมกัน">🏠${withText ? ' ใช้ร่วมกัน' : ''}</span>`;
+  return `<span class="owner-tag" title="ส่วนตัว">${esc(memberIcon(g.owner_member_id))}${withText ? ' ' + esc(memberName(g.owner_member_id)) : ''}</span>`;
+}
+
+export function potIcon(g, size = 42) {
+  return `<span class="tx-ico emoji" style="width:${size}px;height:${size}px;background:var(--primary-soft)">${esc(g.icon || '💰')}</span>`;
+}
+
 export const savingCount = () => (state.sync.saving || 0) + (navigator.onLine ? (state.outbox || []).length : 0);
 export { memberColor };

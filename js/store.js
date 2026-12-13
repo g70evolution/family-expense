@@ -48,7 +48,8 @@ function buildIndex() {
     debt: byKey(d.debts, 'debt_id'),
     payByDebt: group((d.debt_payments || []).filter(p => p.status !== 'voided'), 'debt_id'),
     goal: byKey(d.goals, 'goal_id'),
-    histByGoal: group(d.savings_history, 'goal_id')
+    histByGoal: group(d.savings_history, 'goal_id'),
+    valByGoal: group(d.pot_valuations || [], 'goal_id')
   };
 }
 
@@ -241,6 +242,57 @@ export function debtPairs() {
 export function debtSourceTx(debt) {
   const t = state.idx.tx?.[debt.transaction_id];
   return t ? enrich(t) : null;
+}
+
+// ---------- กระปุก (หน้า การเงิน) ----------
+export const POT_KIND = {
+  wallet: { label: 'กองกลางใช้จ่าย', icon: '👛', order: 1 },
+  saving: { label: 'เงินเก็บ', icon: '🐷', order: 2 },
+  investment: { label: 'ลงทุน', icon: '📈', order: 3 },
+  goal: { label: 'เป้าหมาย', icon: '🎯', order: 4 }
+};
+export const potKind = g => (g && POT_KIND[g.kind] ? g.kind : 'goal');
+/** กระปุกที่ผู้ใช้คนนี้เห็น: ใช้ร่วมกัน + ของส่วนตัวตัวเอง (ซ่อนของคนอื่นเพื่อไม่ให้รก) */
+export function potVisible(g) { return !g.owner_member_id || g.owner_member_id === me().member_id; }
+export function pots() {
+  return (state.data?.goals || []).filter(g => g.status !== 'deleted' && potVisible(g)).sort((a, b) =>
+    (a.status === 'paid') - (b.status === 'paid') || POT_KIND[potKind(a)].order - POT_KIND[potKind(b)].order ||
+    (a.status === 'paid' ? String(b.paid_at).localeCompare(String(a.paid_at)) : String(b.created_at).localeCompare(String(a.created_at))));
+}
+/** กระปุกกองกลางเริ่มต้นสำหรับ "ใครเป็นคนจ่าย" (ใช้ร่วมกันก่อน แล้วค่อยของตัวเอง, สร้างก่อนก่อน) */
+export function wallets() {
+  return pots().filter(g => potKind(g) === 'wallet' && g.status === 'saving')
+    .sort((a, b) => (a.owner_member_id ? 1 : 0) - (b.owner_member_id ? 1 : 0) || String(a.created_at).localeCompare(String(b.created_at)));
+}
+export const defaultWallet = () => wallets()[0] || null;
+export const isDeposit = h => !h.kind || h.kind === 'deposit';
+export function potMovements(id) {
+  return (state.idx.histByGoal?.[id] || []).slice().sort((a, b) => b.date.localeCompare(a.date) || String(b.created_at).localeCompare(String(a.created_at)));
+}
+export function potStats(id) {
+  let dep = 0, out = 0;
+  const byMember = {};
+  (state.idx.histByGoal?.[id] || []).forEach(h => {
+    if (isDeposit(h)) {
+      dep += toS(h.amount);
+      parseArr(h.contributions).forEach(c => { byMember[c.member_id] = (byMember[c.member_id] || 0) + toS(c.amount); });
+    } else out += toS(h.amount);
+  });
+  const vals = (state.idx.valByGoal?.[id] || []).slice().sort((a, b) => b.date.localeCompare(a.date) || String(b.created_at).localeCompare(String(a.created_at)));
+  return { deposits: fromS(dep), outflow: fromS(out), net: fromS(dep - out), byMember: Object.fromEntries(Object.entries(byMember).map(([k, v]) => [k, fromS(v)])), valuation: vals[0] || null, valuations: vals };
+}
+/** เงินที่ฝากเข้ากระปุก (ไม่รวมกองกลาง) ในเดือนนั้น; scope = family หรือ member_id (นับตามส่วนที่คนนั้นออก) */
+export function savedInMonth(ym, scope = 'family') {
+  let sum = 0;
+  pots().forEach(g => {
+    if (potKind(g) === 'wallet') return;
+    (state.idx.histByGoal?.[g.goal_id] || []).forEach(h => {
+      if (!isDeposit(h) || !String(h.date).startsWith(ym)) return;
+      if (scope === 'family') sum += toS(h.amount);
+      else parseArr(h.contributions).forEach(c => { if (c.member_id === scope) sum += toS(c.amount); });
+    });
+  });
+  return fromS(sum);
 }
 
 // ---------- เป้าหมาย ----------

@@ -66,7 +66,7 @@ function renderShell() {
         <button class="nav-item" data-nav="/home" data-tab="home">${icon('home')}หน้าหลัก</button>
         <button class="nav-item" data-nav="/history" data-tab="history">${icon('history')}ประวัติ</button>
         <div class="nav-add"><button data-nav="/add" aria-label="เพิ่มรายการ">${icon('plus')}</button></div>
-        <button class="nav-item" data-nav="/goals" data-tab="goals">${icon('goal')}เป้าหมาย</button>
+        <button class="nav-item" data-nav="/goals" data-tab="goals">${icon('wallet')}การเงิน</button>
         <button class="nav-item" data-nav="/settings" data-tab="settings">${icon('settings')}ตั้งค่า</button>
       </div></nav>`;
     $$('[data-nav]', app).forEach(b => b.addEventListener('click', () => {

@@ -17,6 +17,41 @@ function equalPercents(ids) {
   return out;
 }
 
+// ---------- แถบเลื่อน 2 คน (ซ้าย = สมาชิกคนแรก, ขวา = คนที่สอง) ----------
+const SNAPS = [0, 25, 50, 75, 100];
+/** สมาชิก 2 คนที่ใช้งานอยู่ (แถบเลื่อนใช้ได้เมื่อครอบครัวมี 2 คนพอดี) */
+function pair() { const ms = members(); return ms.length === 2 ? ms : null; }
+function inPair(ids) { const p = pair(); return !!p && ids.every(id => p.some(m => m.member_id === id)); }
+/** ฟอร์มนี้ใช้แถบเลื่อนได้ไหม */
+function twoMode(d) {
+  if (!pair()) return false;
+  if (!inPair(d.memberIds)) return false;
+  if (d.payerMode === 'multi' && !d.lockPayers && Object.keys(d.payAmounts || {}).length && !inPair(Object.keys(d.payAmounts))) return false;
+  return true;
+}
+/** ตั้ง % ของคนซ้ายตามสมาชิกที่เลือก: 2 คน = 50, คนเดียว = 100/0 */
+function pctFromMembers(d, keep) {
+  const [L, R] = pair().map(m => m.member_id);
+  const hasL = d.memberIds.includes(L), hasR = d.memberIds.includes(R);
+  if (hasL && hasR) d.leftPct = keep && d.leftPct > 0 && d.leftPct < 100 ? d.leftPct : 50;
+  else if (hasL) d.leftPct = 100;
+  else if (hasR) d.leftPct = 0;
+  else d.leftPct = null;
+  applyPct(d);
+}
+/** แปลง % ของคนซ้าย → สมาชิกที่เกี่ยวข้อง + เปอร์เซ็นต์ (คนที่ได้ 0 จะไม่ถูกนับว่าเกี่ยวข้อง) */
+function applyPct(d) {
+  if (!pair() || d.leftPct === null || d.leftPct === undefined) return;
+  const [L, R] = pair().map(m => m.member_id);
+  const p = Math.max(0, Math.min(100, Math.round(d.leftPct * 1e6) / 1e6));
+  d.leftPct = p;
+  if (p >= 100) { d.memberIds = [L]; d.percents = { [L]: 100 }; }
+  else if (p <= 0) { d.memberIds = [R]; d.percents = { [R]: 100 }; }
+  else { d.memberIds = [L, R]; d.percents = { [L]: p, [R]: Math.round((100 - p) * 1e6) / 1e6 }; }
+}
+/** ยอด (สตางค์) ของคนซ้าย/ขวา จาก % */
+function splitS(amountS, pct) { const l = Math.round(amountS * pct / 100); return [l, amountS - l]; }
+
 function myMember() {
   const mid = me().member_id;
   return members().some(m => m.member_id === mid) ? mid : members()[0]?.member_id;
@@ -29,7 +64,8 @@ function newDraft() {
     // ค่าเริ่มต้น "ใครเป็นคนจ่าย" = กระปุกกองกลาง (ถ้ามี) ไม่งั้นหลายคนช่วยกันจ่าย 50:50
     ...(w ? { payerMode: 'pot', potId: w.goal_id } : {}),
     mode: 'create', txId: uuid(), type: 'expense', amount: '', category_id: '', subcategory_id: '', title: '', date: todayISO(), note: '',
-    tagIds: [], images: [], memberIds: ids, percents: equalPercents(ids), payerMode: w ? 'pot' : 'multi', potId: w ? w.goal_id : '', payAuto: true, payer: myMember(), payAmounts: {}, goal_id: ''
+    tagIds: [], images: [], memberIds: ids, percents: equalPercents(ids), payerMode: w ? 'pot' : 'multi', potId: w ? w.goal_id : '', payAuto: true, payer: myMember(), payAmounts: {}, goal_id: '',
+    leftPct: 50, payLeftPct: 50
   };
 }
 
@@ -61,6 +97,16 @@ function draftFromTx(t, { keepId }) {
     if (d.payerMode === 'single') d.payer = myMember();
     if (d.payerMode === 'pot' && state.idx.goal?.[d.potId]?.kind !== 'wallet') { const w = defaultWallet(); if (w) d.potId = w.goal_id; else { d.payerMode = 'multi'; d.payAuto = true; } }
   }
+  // ค่าแถบเลื่อน
+  if (pair()) {
+    const [L] = pair().map(m => m.member_id);
+    if (t.type === 'expense' && inPair(d.memberIds)) {
+      d.leftPct = d.memberIds.includes(L) ? (d.memberIds.length === 1 ? 100 : Number(d.percents[L])) : 0;
+    }
+    if (d.payerMode === 'multi' && Number(t.amount) > 0 && inPair(Object.keys(d.payAmounts))) {
+      d.payLeftPct = (toS(d.payAmounts[L] || 0) / toS(t.amount)) * 100;
+    }
+  }
   // ตัดสมาชิกที่ปิดใช้งานออกสำหรับรายการใหม่
   if (!keepId) {
     const active = new Set(members().map(m => m.member_id));
@@ -82,6 +128,7 @@ export function startGoalPayForm(goal) {
   d.title = goal.name;
   const gm = parseArr(goal.member_ids).filter(id => members().some(m => m.member_id === id));
   if (gm.length) { d.memberIds = gm; d.percents = equalPercents(gm); }
+  if (pair() && inPair(d.memberIds)) pctFromMembers(d, false);
   // ผู้จ่าย = ยอดที่แต่ละคนสะสมไว้จริง (ล็อกไว้ไม่ให้แก้)
   const c = goalContributions(goal.goal_id);
   if (c.known && c.total > 0) {
@@ -101,6 +148,7 @@ export function startPotSpendForm(pot, amount) {
   d.amount = amount ? String(amount) : '';
   if (pot.owner_member_id && members().some(m => m.member_id === pot.owner_member_id)) {
     d.memberIds = [pot.owner_member_id]; d.percents = { [pot.owner_member_id]: 100 };
+    if (pair() && inPair(d.memberIds)) pctFromMembers(d, false);
   }
   state.formDraft = d;
   state.formReset = false;
@@ -163,36 +211,34 @@ function draw(page, d) {
     ${d.mode !== 'goal' ? `<div class="seg type" style="margin-bottom:12px">
       <button data-type="expense" class="${isExp ? 'on expense' : ''}">รายจ่าย</button>
       <button data-type="income" class="${!isExp ? 'on income' : ''}">รายรับ</button></div>` : ''}
-    <div class="amount-wrap">
-      <div class="cur">จำนวนเงิน (บาท)</div>
-      <input class="amount-input num ${isExp ? 'expense' : 'income'}" id="amount" inputmode="decimal" placeholder="0" value="${esc(d.amount)}" autocomplete="off" ${d.lockAmount ? 'readonly' : ''}>
-      ${d.lockAmount ? '<div class="tiny muted">เท่ากับยอดเงินสะสมทั้งหมด</div>' : ''}
-    </div>
-
     <div class="field"><span class="field-label">หัวข้อหลัก</span>
-      <div class="cat-grid">${mains.map(c => `<button type="button" class="cat-btn ${d.category_id === c.category_id ? 'on' : ''}" data-cat="${esc(c.category_id)}">${catIcon(c, true)}<span class="ellipsis" style="max-width:100%">${esc(c.name)}</span></button>`).join('')}
-        <button type="button" class="cat-btn" id="add-main"><span class="tx-ico" style="background:var(--card-2);color:var(--muted);width:34px;height:34px">+</span>เพิ่มหัวข้อ</button></div>
+      <div class="cat-grid five">${mains.map(c => `<button type="button" class="cat-btn ${d.category_id === c.category_id ? 'on' : ''}" data-cat="${esc(c.category_id)}">${catIcon(c, true)}<span class="ellipsis" style="max-width:100%">${esc(c.name)}</span></button>`).join('')}
+        <button type="button" class="cat-btn" id="add-main"><span class="tx-ico" style="background:var(--card-2);color:var(--muted)">+</span>เพิ่ม</button></div>
     </div>
     ${d.category_id ? `<div class="field"><span class="field-label">รายการย่อย</span><div class="chips">
       ${subs.map(c => `<button type="button" class="chip ${d.subcategory_id === c.category_id ? 'on' : ''}" data-sub="${esc(c.category_id)}">${esc(c.name)}</button>`).join('')}
-      <button type="button" class="chip" id="add-sub">+ เพิ่มรายการย่อย</button></div></div>` : ''}
+      <button type="button" class="chip" id="add-sub">+ เพิ่ม</button></div></div>` : ''}
 
     <div class="field"><label for="title">ชื่อรายการ</label>
       <input class="input" id="title" list="title-list" placeholder="${esc(cat(d.subcategory_id)?.name || cat(d.category_id)?.name || 'เช่น ข้าวมันไก่')}" value="${esc(d.title)}" maxlength="200">
       <datalist id="title-list">${titleSuggest.map(t => `<option value="${esc(t)}">`).join('')}</datalist></div>
 
+    <div class="field"><label for="amount">จำนวนเงิน</label>
+      <div class="amount-row ${d.lockAmount ? 'locked' : ''}"><input class="num ${isExp ? 'expense' : 'income'}" id="amount" inputmode="decimal" placeholder="0" value="${esc(d.amount)}" autocomplete="off" ${d.lockAmount ? 'readonly' : ''}><span class="cur">บาท</span></div>
+      ${d.lockAmount ? '<div class="hint">เท่ากับยอดเงินสะสมทั้งหมด</div>' : ''}</div>
+
     <div class="field"><label for="date">วันที่ทำรายการ</label>
       <div style="position:relative"><input class="input" id="date-view" readonly value="${esc(dmy(d.date))}">
       <input type="date" id="date" value="${esc(d.date)}" style="position:absolute;inset:0;opacity:0;width:100%" aria-label="เลือกวันที่"></div></div>
 
-    <div class="field"><span class="field-label">สมาชิกที่เกี่ยวข้อง</span>
+    <div class="inline-field"><span class="field-label">สมาชิกที่เกี่ยวข้อง</span>
       <div class="chips">${editMembers.map(m => memberChip(m, d.memberIds.includes(m.member_id))).join('')}</div></div>
 
     <div id="deps">${depsHtml(d, editMembers)}</div>
 
-    <div class="field"><span class="field-label">Tag</span><div class="chips">
-      ${tags().concat(d.tagIds.filter(id => !tags().some(t => t.tag_id === id)).map(tag).filter(Boolean)).map(t => `<button type="button" class="chip ${d.tagIds.includes(t.tag_id) ? 'on' : ''}" data-tag="${esc(t.tag_id)}">#${esc(t.name)}</button>`).join('')}
-      <button type="button" class="chip" id="add-tag">+ Tag ใหม่</button></div></div>
+    <div class="chips tags-sm" style="margin-top:16px" aria-label="Tag">
+      ${tagsByUsage().concat(d.tagIds.filter(id => !tags().some(t => t.tag_id === id)).map(tag).filter(Boolean)).map(t => `<button type="button" class="chip ${d.tagIds.includes(t.tag_id) ? 'on' : ''}" data-tag="${esc(t.tag_id)}">#${esc(t.name)}</button>`).join('')}
+      <button type="button" class="chip" id="add-tag">+ Tag ใหม่</button></div>
 
     <div class="field"><label for="note">รายละเอียดเพิ่มเติม</label><textarea class="input" id="note" maxlength="2000" placeholder="ไม่บังคับ">${esc(d.note)}</textarea></div>
 
@@ -213,13 +259,47 @@ function draw(page, d) {
   });
 }
 
+/** Tag เรียงจากที่ใช้บ่อยสุด */
+function tagsByUsage() {
+  const count = {};
+  allTx().forEach(t => t.tagIds.forEach(id => { count[id] = (count[id] || 0) + 1; }));
+  return tags().slice().sort((a, b) => (count[b.tag_id] || 0) - (count[a.tag_id] || 0) || a.name.localeCompare(b.name, 'th'));
+}
+
 function depsHtml(d, editMembers) {
-  return d.type === 'expense' ? splitHtml(d) + payerHtml(d, editMembers) : `<p class="hint">รายรับติดชื่อสมาชิกได้ โดยไม่คำนวณเป็นสัดส่วนหรือหนี้</p>`;
+  if (d.type !== 'expense') return '';
+  if (twoMode(d)) return splitSliderHtml(d) + payerHtml(d, editMembers);
+  return splitHtml(d) + payerHtml(d, editMembers);
+}
+
+/** แถบเลื่อน: kind = 'share' (สัดส่วน) | 'pay' (ผู้จ่าย ระบุ) */
+function sliderHtml(kind, pct, amountS) {
+  const [L, R] = pair();
+  const has = amountS > 0;
+  const [l, r] = has ? splitS(amountS, pct) : [0, 0];
+  const fmt = x => has ? money(fromS(x)) : '–';
+  const p = pct ?? 50;
+  return `<div class="split2" data-slider="${kind}">
+    <div class="split-top">
+      <div class="side">${esc(L.icon || '👤')} ${esc(L.name)} <button type="button" class="amt-btn num" data-amt="L" style="color:${esc(L.color)}"><span>${fmt(l)}</span><small>฿</small></button></div>
+      <div class="side"><button type="button" class="amt-btn num" data-amt="R" style="color:${esc(R.color)}"><span>${fmt(r)}</span><small>฿</small></button> ${esc(R.name)} ${esc(R.icon || '👤')}</div>
+    </div>
+    <div class="range" role="slider" tabindex="0" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(p)}" aria-label="${kind === 'share' ? 'สัดส่วน' : 'ยอดที่แต่ละคนจ่าย'}">
+      <div class="track" style="background:linear-gradient(90deg, ${esc(L.color)} 0 ${p}%, ${esc(R.color)} ${p}% 100%)"></div>
+      ${SNAPS.map(x => `<span class="step" style="left:${Math.min(99.4, Math.max(0.6, x))}%"></span>`).join('')}
+      <div class="thumb" style="left:${p}%"></div>
+    </div>
+  </div>`;
+}
+
+function splitSliderHtml(d) {
+  if (!d.memberIds.length) return `<div class="field"><span class="field-label">สัดส่วน</span><p class="err">เลือกสมาชิกที่เกี่ยวข้องอย่างน้อย 1 คน</p></div>`;
+  return `<div class="field"><span class="field-label">สัดส่วน</span>${sliderHtml('share', d.leftPct ?? 50, toS(parseAmount(d.amount) || 0))}</div>`;
 }
 
 function drawDeps(page, d) {
   $('#deps', page).innerHTML = depsHtml(d, page._editMembers);
-  bindDeps(page, d);
+  bindDeps(page, d, page._redraw);
 }
 
 function splitHtml(d) {
@@ -262,10 +342,30 @@ function payerHtml(d, editMembers) {
   const potChips = (d.lockPot ? [state.idx.goal?.[d.potId]].filter(Boolean)
     : wallets().concat(d.potId && !wallets().some(w => w.goal_id === d.potId) && state.idx.goal?.[d.potId] ? [state.idx.goal[d.potId]] : []))
     .map(w => `<button type="button" class="chip ${d.payerMode === 'pot' && d.potId === w.goal_id ? 'on' : ''}" data-pot="${esc(w.goal_id)}">${esc(w.icon || '👛')} ${esc(w.name)}</button>`).join('');
+  const tm = twoMode(d);
+  const pchips = cur => editMembers.map(m => `<button type="button" class="chip ${cur === m.member_id ? 'on' : ''}" data-payer="${esc(m.member_id)}">${esc(m.name)}</button>`).join('')
+    + `<button type="button" class="chip ${cur === 'multi' ? 'on' : ''}" data-payer="multi">ระบุ</button>`;
   if (d.payerMode === 'pot') {
-    return `<div class="field"><span class="field-label">ใครเป็นคนจ่าย?</span>
-      <div class="chips">${potChips}${d.lockPot ? '' : editMembers.map(m => `<button type="button" class="chip" data-payer="${esc(m.member_id)}">${esc(m.name)}จ่ายทั้งหมด</button>`).join('') + `<button type="button" class="chip" data-payer="multi">หลายคนช่วยกันจ่าย</button>`}</div>
-      ${potPayerPreview(d)}</div>`;
+    // เลือกกระปุก: ไม่แสดงกล่อง "จ่ายจาก..." เตือนเฉพาะเมื่อเงินในกระปุก (ที่ไม่ใช่กองกลาง) ไม่พอ
+    const pot = state.idx.goal?.[d.potId];
+    const orig = d.mode === 'edit' && d.origPotId === d.potId ? d.origAmount : 0;
+    const short = pot && pot.kind !== 'wallet' && amount > Number(pot.saved_amount) + orig;
+    return `<div class="inline-field"><span class="field-label">ผู้จ่าย :</span>
+      <div class="chips">${potChips}${d.lockPot ? '' : pchips('')}</div></div>
+      ${short ? `<p class="err">เงินในกระปุก "${esc(pot.name)}" ไม่พอ (มี ${money(Number(pot.saved_amount) + orig)} บาท)</p>` : ''}`;
+  }
+  if (tm && !d.lockPayers) {
+    const v = currentPayers(d);
+    let prev = '';
+    if (amount > 0 && v.ok && d.memberIds.length) {
+      const pairs = computeDebtPairs(splitShares(amount, d.memberIds.map(id => ({ member_id: id, percent: d.memberIds.length === 1 ? 100 : d.percents[id] }))), v.payers);
+      prev = pairs.length ? `<div class="debt-preview">${pairs.map(p => `${esc(memberName(p.debtor))}ต้องคืนเงินให้${esc(memberName(p.creditor))} ${baht(p.amount)}`).join('<br>')}</div>`
+        : `<div class="debt-preview none">ไม่เกิดหนี้ระหว่างสมาชิก</div>`;
+    }
+    return `<div class="inline-field"><span class="field-label">ผู้จ่าย :</span>
+      <div class="chips">${potChips}${pchips(d.payerMode === 'single' ? d.payer : 'multi')}</div></div>
+      ${d.payerMode === 'multi' ? sliderHtml('pay', d.payLeftPct ?? 50, toS(amount)) : ''}
+      ${prev}`;
   }
   const v = currentPayers(d);
   const pctOk = Math.abs(d.memberIds.reduce((s, id) => s + (Number(d.percents[id]) || 0), 0) - 100) < 0.001;
@@ -277,15 +377,12 @@ function payerHtml(d, editMembers) {
   }
   const sumPaid = Object.values(d.payAmounts).reduce((s, x) => s + toS(x), 0);
   if (d.lockPayers) {
-    return `<div class="field"><span class="field-label">ใครเป็นคนจ่าย? (ตามยอดเงินสะสมของแต่ละคน)</span>
+    return `<div class="field"><span class="field-label">ผู้จ่าย : (ตามยอดเงินสะสมของแต่ละคน)</span>
       <div class="card" style="padding:4px 14px">${Object.entries(d.payAmounts).map(([id, v]) => `<div class="kv"><span class="k">${esc(memberName(id))}</span><span class="v num"><b>${baht(v, { decimals: 2 })}</b></span></div>`).join('')}</div>
       <p class="hint">ยอดนี้มาจากประวัติการเพิ่มเงินสะสม แก้ไม่ได้ เพื่อให้ตรงกับเงินที่แต่ละคนออกจริง</p>${preview}</div>`;
   }
-  return `<div class="field"><span class="field-label">ใครเป็นคนจ่าย?</span>
-    <div class="chips">${potChips}
-      ${editMembers.map(m => `<button type="button" class="chip ${d.payerMode === 'single' && d.payer === m.member_id ? 'on' : ''}" data-payer="${esc(m.member_id)}">${esc(m.name)}จ่ายทั้งหมด</button>`).join('')}
-      <button type="button" class="chip ${d.payerMode === 'multi' ? 'on' : ''}" data-payer="multi">หลายคนช่วยกันจ่าย</button>
-    </div>
+  return `<div class="field"><span class="field-label">ผู้จ่าย :</span>
+    <div class="chips">${potChips}${pchips(d.payerMode === 'single' ? d.payer : 'multi')}</div>
     ${d.payerMode === 'multi' ? `<div class="row between" style="margin-top:8px"><span class="hint" style="margin:0">${d.payAuto ? 'แบ่งจ่ายเท่ากันอัตโนมัติ — แก้ยอดของแต่ละคนได้' : 'กำหนดยอดเอง'}</span>
       ${d.payAuto ? '' : `<button type="button" class="link-btn small" data-pay-equal>แบ่งจ่ายเท่ากัน</button>`}</div>` : ''}
     ${d.payerMode === 'multi' ? `<div class="card" style="padding:4px 14px;margin-top:10px">
@@ -300,6 +397,13 @@ function payerHtml(d, editMembers) {
 
 function currentPayers(d) {
   if (d.payerMode === 'pot') return { ok: !!state.idx.goal?.[d.potId], payers: [], pot: d.potId };
+  if (d.payerMode === 'multi' && !d.lockPayers && twoMode(d)) {
+    const amountS = toS(parseAmount(d.amount) || 0);
+    const [L, R] = pair().map(m => m.member_id);
+    const [l, r] = splitS(amountS, d.payLeftPct ?? 50);
+    const payers = [[L, l], [R, r]].filter(([, v]) => v > 0).map(([id, v]) => ({ member_id: id, amount: fromS(v) }));
+    return { ok: amountS > 0 && payers.length > 0, payers };
+  }
   if (d.payAuto && d.payerMode === 'multi') { d = { ...d }; applyAutoPay(d); }
   const amount = toS(d.amount);
   if (d.payerMode === 'single') return { ok: !!d.payer, payers: d.payer ? [{ member_id: d.payer, amount: fromS(amount) }] : [] };
@@ -315,6 +419,7 @@ function parseAmount(v) {
 
 function bind(page, d) {
   const redraw = () => { const y = window.scrollY; draw(page, d); window.scrollTo(0, y); };
+  page._redraw = redraw;
   const amt = $('#amount', page);
   amt.oninput = () => {
     d.amount = amt.value.replace(/[^\d.]/g, '');
@@ -330,9 +435,10 @@ function bind(page, d) {
     const id = b.dataset.member;
     d.memberIds = d.memberIds.includes(id) ? d.memberIds.filter(x => x !== id) : members(true).map(m => m.member_id).filter(x => x === id || d.memberIds.includes(x));
     d.percents = equalPercents(d.memberIds);
+    if (d.type === 'expense' && pair() && inPair(d.memberIds)) pctFromMembers(d, false); // 2 คน = 50-50, คนเดียว = 100-0
     redraw();
   });
-  bindDeps(page, d);
+  bindDeps(page, d, redraw);
   $$('[data-tag]', page).forEach(b => b.onclick = () => {
     const id = b.dataset.tag;
     d.tagIds = d.tagIds.includes(id) ? d.tagIds.filter(x => x !== id) : d.tagIds.concat(id);
@@ -365,7 +471,73 @@ function bind(page, d) {
   $('#review', page).onclick = () => review(page, d);
 }
 
-function bindDeps(page, d) {
+/** ผูกแถบเลื่อน: ลาก = snap 5 ระดับ, แตะตัวเลข = พิมพ์ยอดเอง (อีกคนได้ยอดที่เหลือ) */
+function bindSlider(root, d, kind, commit) {
+  const box = $(`[data-slider="${kind}"]`, root);
+  if (!box) return;
+  const range = $('.range', box);
+  const [L, R] = pair();
+  const getPct = () => (kind === 'share' ? d.leftPct : d.payLeftPct) ?? 50;
+  const paint = pct => {
+    const amountS = toS(parseAmount(d.amount) || 0);
+    $('.thumb', box).style.left = pct + '%';
+    $('.track', box).style.background = `linear-gradient(90deg, ${L.color} 0 ${pct}%, ${R.color} ${pct}% 100%)`;
+    range.setAttribute('aria-valuenow', Math.round(pct));
+    const [l, r] = splitS(amountS, pct);
+    $('[data-amt="L"] span', box).textContent = amountS > 0 ? money(fromS(l)) : '–';
+    $('[data-amt="R"] span', box).textContent = amountS > 0 ? money(fromS(r)) : '–';
+  };
+  const snapAt = clientX => {
+    const rc = range.getBoundingClientRect();
+    const raw = ((clientX - rc.left) / rc.width) * 100;
+    return SNAPS.reduce((a, b) => (Math.abs(b - raw) < Math.abs(a - raw) ? b : a));
+  };
+  let cur = getPct(), dragging = false;
+  range.addEventListener('pointerdown', e => { dragging = true; range.setPointerCapture?.(e.pointerId); cur = snapAt(e.clientX); paint(cur); e.preventDefault(); });
+  range.addEventListener('pointermove', e => { if (!dragging) return; const p = snapAt(e.clientX); if (p !== cur) { cur = p; paint(cur); } });
+  const end = () => { if (!dragging) return; dragging = false; commit(cur); };
+  range.addEventListener('pointerup', end);
+  range.addEventListener('pointercancel', end);
+  range.addEventListener('keydown', e => {
+    if (!['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
+    e.preventDefault();
+    const now = getPct();
+    const next = e.key === 'ArrowRight' ? SNAPS.find(x => x > now + 1e-9) ?? 100 : [...SNAPS].reverse().find(x => x < now - 1e-9) ?? 0;
+    commit(next);
+  });
+  // แตะตัวเลขเพื่อพิมพ์ยอดเอง
+  $$('[data-amt]', box).forEach(btn => btn.addEventListener('click', () => {
+    const amountS = toS(parseAmount(d.amount) || 0);
+    if (!(amountS > 0)) { toast('กรุณาใส่จำนวนเงินก่อน'); $('#amount', root.closest('main') || document)?.focus(); return; }
+    const side = btn.dataset.amt;
+    const [l, r] = splitS(amountS, getPct());
+    const input = document.createElement('input');
+    input.className = 'amt-input num';
+    input.inputMode = 'decimal';
+    input.value = String(fromS(side === 'L' ? l : r));
+    input.style.color = btn.style.color;
+    btn.replaceWith(input);
+    input.focus(); input.select();
+    let done = false;
+    const finish = ok => {
+      if (done) return; done = true;
+      const v = parseAmount(input.value);
+      if (!ok || isNaN(v)) { commit(getPct()); return; }
+      const x = Math.max(0, Math.min(amountS, toS(v)));
+      const leftS = side === 'L' ? x : amountS - x; // อีกคน = ยอดที่เหลือ
+      commit((leftS / amountS) * 100);
+    };
+    input.addEventListener('blur', () => finish(true));
+    input.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); finish(true); } if (e.key === 'Escape') finish(false); });
+  }));
+}
+
+function bindDeps(page, d, redraw) {
+  if (twoMode(d) && d.type === 'expense') {
+    // สัดส่วนเปลี่ยน → สมาชิกที่เกี่ยวข้องอาจเปลี่ยน (100-0) จึงวาดทั้งฟอร์มใหม่
+    bindSlider(page, d, 'share', pct => { d.leftPct = pct; applyPct(d); (redraw || (() => drawDeps(page, d)))(); });
+    bindSlider(page, d, 'pay', pct => { d.payLeftPct = pct; drawDeps(page, d); });
+  }
   $$('[data-preset]', page).forEach(b => b.onclick = () => {
     if (b.dataset.preset === 'equal') d.percents = equalPercents(d.memberIds);
     else { const [a, c] = b.dataset.preset.split(':').map(Number); d.percents = { [d.memberIds[0]]: a, [d.memberIds[1]]: c }; }
@@ -381,7 +553,7 @@ function bindDeps(page, d) {
   });
   $$('[data-pot]', page).forEach(b => b.onclick = () => { d.payerMode = 'pot'; d.potId = b.dataset.pot; drawDeps(page, d); });
   $$('[data-payer]', page).forEach(b => b.onclick = () => {
-    if (b.dataset.payer === 'multi') { d.payerMode = 'multi'; d.payAuto = true; }
+    if (b.dataset.payer === 'multi') { d.payerMode = 'multi'; d.payAuto = true; if (d.payLeftPct === undefined || d.payLeftPct === null) d.payLeftPct = 50; }
     else { d.payerMode = 'single'; d.payer = b.dataset.payer; }
     drawDeps(page, d);
   });
@@ -441,6 +613,7 @@ function validate(d) {
 
 function buildPayload(d) {
   const amount = parseAmount(d.amount);
+  if (d.type === 'expense' && twoMode(d) && d.leftPct !== null && d.leftPct !== undefined) applyPct(d);
   const p = {
     transaction: {
       transaction_id: d.txId, type: d.type, category_id: d.category_id, subcategory_id: d.subcategory_id, title: d.title.trim(),

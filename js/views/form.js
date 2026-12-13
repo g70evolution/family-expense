@@ -212,8 +212,8 @@ function draw(page, d) {
       <button data-type="expense" class="${isExp ? 'on expense' : ''}">รายจ่าย</button>
       <button data-type="income" class="${!isExp ? 'on income' : ''}">รายรับ</button></div>` : ''}
     <div class="field"><span class="field-label">หัวข้อหลัก</span>
-      <div class="cat-grid five">${mains.map(c => `<button type="button" class="cat-btn ${d.category_id === c.category_id ? 'on' : ''}" data-cat="${esc(c.category_id)}">${catIcon(c, true)}<span class="ellipsis" style="max-width:100%">${esc(c.name)}</span></button>`).join('')}
-        <button type="button" class="cat-btn" id="add-main"><span class="tx-ico" style="background:var(--card-2);color:var(--muted)">+</span>เพิ่ม</button></div>
+      <div class="cat-grid">${mains.map(c => `<button type="button" class="cat-btn ${d.category_id === c.category_id ? 'on' : ''}" data-cat="${esc(c.category_id)}">${catIcon(c, true)}<span class="ellipsis" style="max-width:100%">${esc(c.name)}</span></button>`).join('')}
+        <button type="button" class="cat-btn" id="add-main"><span class="tx-ico" style="background:var(--card-2);color:var(--muted);width:34px;height:34px">+</span>เพิ่มหัวข้อ</button></div>
     </div>
     ${d.category_id ? `<div class="field"><span class="field-label">รายการย่อย</span><div class="chips">
       ${subs.map(c => `<button type="button" class="chip ${d.subcategory_id === c.category_id ? 'on' : ''}" data-sub="${esc(c.category_id)}">${esc(c.name)}</button>`).join('')}

@@ -1,6 +1,6 @@
 import { $, $$, esc, icon, money, baht, addMonths, monthLabel, TH_MONTHS_SHORT, toast } from '../util.js';
-import { state, allTx, filterTx, summarize, quickItems, goalsSorted, debtPairs, txTitle, cat, mainCats, settings } from '../store.js';
-import { txRow, monthSwitcher, scopeSeg, donut, legend, incomeExpenseBars, debtSentence, catIcon } from '../components.js';
+import { state, allTx, filterTx, summarize, quickItems, debtPairs, txTitle, cat, mainCats, settings, pots, potKind, savedInMonth, defaultWallet } from '../store.js';
+import { txRow, monthSwitcher, scopeSeg, donut, legend, incomeExpenseBars, debtSentence, catIcon, ownerTag, potIcon } from '../components.js';
 import { go } from '../app.js';
 import { openTx } from './detail.js';
 
@@ -16,7 +16,7 @@ export function renderHome(page) {
   for (let i = 5; i >= 0; i--) {
     const m = addMonths(ym, -i);
     const ss = summarize(filterTx(all, { month: m }), scope);
-    months.push({ label: TH_MONTHS_SHORT[Number(m.slice(5)) - 1], income: ss.income, expense: ss.expense, current: i === 0 });
+    months.push({ label: TH_MONTHS_SHORT[Number(m.slice(5)) - 1], income: ss.income, expense: ss.expense, saved: savedInMonth(m, scope), current: i === 0 });
   }
   const catItems = Object.entries(s.byMain).map(([id, v]) => ({ label: cat(id)?.name || '-', value: v, color: cat(id)?.color || '#94A3B8' }))
     .sort((a, b) => b.value - a.value);
@@ -25,7 +25,11 @@ export function renderHome(page) {
 
   const pairs = debtPairs().filter(p => p.outstanding > 0);
   const quick = quickItems(8);
-  const goals = goalsSorted().filter(g => g.status === 'saving').slice(0, 3);
+  const saved = savedInMonth(ym, scope);
+  const potList = pots().filter(g => g.status === 'saving').slice(0, 4);
+  const wallet = defaultWallet();
+  // เตือนเฉพาะเมื่อเคยใช้กองกลางแล้ว (ไม่เตือนตอนเพิ่งเริ่มใช้แอป)
+  const lowWallet = wallet && (state.idx.histByGoal?.[wallet.goal_id] || []).length > 0 && Number(wallet.saved_amount) < 500;
   const recent = (scope === 'family' ? all : all.filter(t => t.members.some(m => m.member_id === scope))).slice(0, 6);
 
   page.innerHTML = `
@@ -37,11 +41,14 @@ export function renderHome(page) {
         <div class="muted small">คงเหลือสุทธิ${scope === 'family' ? '' : 'ของ' + esc(memberNameFromScope(scope))}</div>
         <div class="big-net num ${s.net >= 0 ? 'income' : 'expense'}">${s.net > 0 ? '+' : ''}${money(s.net)} ฿</div>
       </div>
-      <div class="stat-grid">
+      <div class="stat-grid three">
         <div class="stat inc"><div class="k">รายรับ</div><div class="v num">${money(s.income)}</div></div>
         <div class="stat exp"><div class="k">รายจ่าย</div><div class="v num">${money(s.expense)}</div></div>
+        <button class="stat sav" id="go-fin" style="border:0;text-align:left"><div class="k">เก็บเงิน</div><div class="v num">+${money(saved)}</div></button>
       </div>
     </div>
+    ${lowWallet ? `<button class="debt-banner" id="go-wallet">${esc(wallet.icon || '👛')}<div class="grow"><div style="font-weight:700">${esc(wallet.name)}${Number(wallet.saved_amount) < 0 ? 'ติดลบ' : 'เหลือ'} ${money(wallet.saved_amount)} ฿</div>
+      <div class="small muted">แตะเพื่อเติมเงิน</div></div>${icon('right')}</button>` : ''}
     <button class="debt-banner ${pairs.length ? '' : 'clear'}" id="go-debts">
       ${icon('debt')}<div class="grow"><div style="font-weight:700">${pairs.length ? esc(pairs.map(debtSentence).join(' · ')) : 'ไม่มีหนี้ค้างระหว่างสมาชิก'}</div>
       <div class="small muted">แตะเพื่อเปิดหน้าเคลียร์หนี้</div></div>${icon('right')}
@@ -60,19 +67,21 @@ export function renderHome(page) {
         <div class="grow">${legend(top, s.expense)}</div></div>` : '<div class="empty">ยังไม่มีรายจ่ายเดือนนี้</div>'}
     </div>
 
-    <div class="section-title"><h2>รายรับ–รายจ่าย 6 เดือน</h2></div>
+    <div class="section-title"><h2>รายรับ · รายจ่าย · เก็บเงิน 6 เดือน</h2></div>
     <div class="card chart-wrap">${incomeExpenseBars(months)}</div>
     </div><div>
 
     <div class="section-title"><h2>รายการล่าสุด</h2><button class="link-btn" data-go="/history">ดูทั้งหมด</button></div>
     ${recent.length ? `<div class="list">${recent.map(t => txRow(t, scope)).join('')}</div>` : `<div class="card empty">ยังไม่มีรายการ กดปุ่ม + เพื่อเริ่มบันทึก</div>`}
 
-    <div class="section-title"><h2>เป้าหมายที่กำลังเก็บ</h2><button class="link-btn" data-go="/goals">ทั้งหมด</button></div>
-    ${goals.length ? goals.map(g => goalMini(g)).join('') : `<div class="card small muted">ยังไม่มีเป้าหมาย <button class="link-btn" data-go="/goals">สร้างเป้าหมาย</button></div>`}
+    <div class="section-title"><h2>กระปุก</h2><button class="link-btn" data-go="/goals">การเงิน</button></div>
+    ${potList.length ? potList.map(g => potMini(g)).join('') : `<div class="card small muted">ยังไม่มีกระปุก <button class="link-btn" data-go="/goals">สร้างกระปุก</button></div>`}
     </div></div>`;
 
   bindMonthScope(page, () => renderHome(page));
   $('#go-debts', page).onclick = () => go('/debts');
+  $('#go-fin', page).onclick = () => go('/goals');
+  $('#go-wallet', page)?.addEventListener('click', () => go('/goal/' + wallet.goal_id));
   $$('[data-go]', page).forEach(b => b.onclick = () => go(b.dataset.go));
   $$('[data-quick]', page).forEach(b => b.onclick = () => {
     state.formPrefill = { fromQuick: quick[Number(b.dataset.quick)].latest };
@@ -86,12 +95,14 @@ export function renderHome(page) {
 
 function memberNameFromScope(id) { return state.idx.member?.[id]?.name || ''; }
 
-function goalMini(g) {
-  const pct = Math.min(100, Math.round((g.saved_amount / g.target_amount) * 100) || 0);
-  return `<button class="card card-tap" data-goal="${esc(g.goal_id)}">
-    <div class="row between"><b class="ellipsis">${esc(g.name)}</b><span class="small num">${money(g.saved_amount)} / ${money(g.target_amount)}</span></div>
-    <div class="progress ${pct >= 100 ? 'done' : ''}" style="margin-top:8px"><div style="width:${pct}%"></div></div>
-    <div class="tiny muted" style="margin-top:4px">${pct}%</div></button>`;
+function potMini(g) {
+  const isGoal = potKind(g) === 'goal';
+  const pct = isGoal ? Math.min(100, Math.round((g.saved_amount / g.target_amount) * 100) || 0) : 0;
+  return `<button class="card card-tap" data-goal="${esc(g.goal_id)}" style="color:inherit">
+    <div class="row">${potIcon(g, 36)}<div class="grow"><div class="row between"><b class="ellipsis">${esc(g.name)}</b>
+      <span class="small num ${Number(g.saved_amount) < 0 ? 'expense' : ''}">${money(g.saved_amount)}${isGoal ? ' / ' + money(g.target_amount) : ' ฿'}</span></div>
+      <div style="margin-top:2px">${ownerTag(g, false)}</div></div></div>
+    ${isGoal ? `<div class="progress ${pct >= 100 ? 'done' : ''}" style="margin-top:8px"><div style="width:${pct}%"></div></div>` : ''}</button>`;
 }
 
 export function bindMonthScope(page, rerender) {

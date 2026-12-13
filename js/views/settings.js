@@ -1,7 +1,7 @@
 import { $, $$, esc, icon, uuid, dmyTime, openSheet, confirmDialog, toast, busy, money } from '../util.js';
 import { state, me, isAdmin, settings, members, memberName, mainCats, subCats, tags, allQuickGroups, quickItems, txTitle, parseArr } from '../store.js';
 import * as api from '../api.js';
-import { catIcon, syncLabel } from '../components.js';
+import { catIcon, syncLabel, emojiSuggest, bindEmojiInput, memberIcon } from '../components.js';
 import { go } from '../app.js';
 
 const COLORS = ['#F97316', '#0EA5E9', '#8B5CF6', '#14B8A6', '#EC4899', '#6366F1', '#EAB308', '#64748B', '#16A34A', '#F43F5E', '#06B6D4', '#84CC16'];
@@ -57,21 +57,26 @@ function secMembers(page) {
   page.innerHTML = `
     <p class="hint">"สมาชิก" คือคนในครอบครัวที่ใช้แบ่งค่าใช้จ่าย แยกจาก "บัญชีผู้ใช้" ที่ใช้เข้าสู่ระบบ</p>
     <div class="list">${all.map(m => `<button class="tx-row" data-edit="${esc(m.member_id)}" ${isAdmin() ? '' : 'disabled'}>
-      <span class="tx-ico" style="background:${esc(m.color)}">${esc(m.name.slice(0, 1))}</span>
+      <span class="tx-ico emoji" style="background:${esc(m.color)}2E">${esc(m.icon || m.name.slice(0, 1))}</span>
       <div class="tx-main"><div class="tx-title">${esc(m.name)}</div><div class="tx-sub">${m.status === 'active' ? 'ใช้งาน' : 'ปิดใช้งาน'}</div></div></button>`).join('')}</div>
     ${isAdmin() ? `<button class="btn btn-soft btn-block" id="add" style="margin-top:14px">${icon('plus')} เพิ่มสมาชิก</button>` : '<p class="hint">เฉพาะผู้ดูแลที่แก้ไขสมาชิกได้</p>'}`;
   const edit = m => {
     let color = m?.color || COLORS[all.length % COLORS.length];
     const s = openSheet(`<h3 class="sheet-title">${m ? 'แก้ไขสมาชิก' : 'เพิ่มสมาชิก'}</h3>
       <div class="field"><label>ชื่อ</label><input class="input" id="m-name" maxlength="40" value="${esc(m?.name || '')}"></div>
+      <div class="field"><span class="field-label">ไอคอน (ใช้กำกับกระปุกส่วนตัว)</span>
+        <div class="row"><span class="emoji-preview" id="m-prev" style="background:var(--card-2)">${esc(m?.icon || '👤')}</span>
+        <input class="input" id="m-icon" style="font-size:24px;text-align:center;width:90px" value="${esc(m?.icon || '')}" autocomplete="off" aria-label="อีโมจิ"></div>
+        ${emojiSuggest(['👨', '👩', '👦', '👧', '👴', '👵', '🧑', '👶', '🐶', '🐱'])}</div>
       <div class="field"><span class="field-label">สี</span>${colorPicker(color)}</div>
       ${m ? `<div class="field"><label><input type="checkbox" id="m-active" ${m.status === 'active' ? 'checked' : ''}> ใช้งานอยู่</label><p class="hint">ปิดใช้งานแล้วจะไม่แสดงในฟอร์มใหม่ แต่ประวัติเดิมยังอยู่ครบ</p></div>` : ''}
       <p class="err" id="m-err"></p>
       <div class="btn-row"><button class="btn btn-ghost" data-close>ยกเลิก</button><button class="btn btn-primary" id="m-save">บันทึก</button></div>`);
     bindColor(s.el, c => { color = c; });
+    bindEmojiInput(s.el, $('#m-icon', s.el), () => { $('#m-prev', s.el).textContent = $('#m-icon', s.el).value || '👤'; });
     $('#m-save', s.el).onclick = () => {
       if (!$('#m-name', s.el).value.trim()) { $('#m-err', s.el).textContent = 'กรุณาใส่ชื่อ'; return; }
-      const payload = { member_id: m?.member_id || uuid(), name: $('#m-name', s.el).value, color, status: m && !$('#m-active', s.el).checked ? 'inactive' : 'active', expected_version: m ? Number(m.version) : undefined };
+      const payload = { member_id: m?.member_id || uuid(), name: $('#m-name', s.el).value, color, icon: $('#m-icon', s.el).value, status: m && !$('#m-active', s.el).checked ? 'inactive' : 'active', expected_version: m ? Number(m.version) : undefined };
       s.close();
       api.background('บันทึกสมาชิก', () => api.call('saveMember', payload), { success: 'บันทึกแล้ว' }).catch(() => {});
     };
@@ -169,31 +174,6 @@ function secCategories(page) {
 }
 
 // ---------------- ไอคอนอีโมจิ ----------------
-const EMOJI_SUGGEST = ['🍜', '🍚', '🥬', '☕', '🧋', '🍱', '🧾', '💡', '💧', '📶', '📱', '🚗', '⛽', '🛣️', '🚌', '🏠', '🧹', '🔧', '💊', '🏥', '📚', '🎓', '🛍️', '👕', '🎁', '🐶', '👶', '✈️', '🎮', '💄', '💼', '💰', '💸', '🏪', '📈', '📦'];
-function emojiSuggest() {
-  return `<div class="chips" style="margin-top:10px">${EMOJI_SUGGEST.map(e => `<button type="button" class="chip" data-emoji="${e}" style="font-size:20px;padding:6px 10px;min-height:40px">${e}</button>`).join('')}</div>
-    <p class="hint">แตะเลือก หรือพิมพ์อีโมจิจากคีย์บอร์ด (iPhone: กดปุ่ม 🙂 หรือ 🌐 ที่คีย์บอร์ด)</p>`;
-}
-/** เก็บอีโมจิตัวล่าสุดที่พิมพ์ 1 ตัว (รองรับอีโมจิแบบผสม เช่น 👨‍👩‍👧 และธงชาติ) */
-export function pickEmoji(text) {
-  const str = String(text || '').trim();
-  if (!str) return '';
-  const isEmoji = g => /\p{Extended_Pictographic}|\p{Regional_Indicator}/u.test(g);
-  let parts;
-  if (window.Intl?.Segmenter) parts = Array.from(new Intl.Segmenter('th', { granularity: 'grapheme' }).segment(str), x => x.segment);
-  else parts = str.match(/\p{Regional_Indicator}{2}|\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier})?(?:\u200D\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier})?)*|./gsu) || [];
-  const emojis = parts.filter(isEmoji);
-  return emojis.length ? emojis[emojis.length - 1] : '';
-}
-function bindEmojiInput(root, input, onChange) {
-  input.addEventListener('input', () => {
-    const e = pickEmoji(input.value);
-    if (input.value && !e) toast('กรุณาใส่อีโมจิ 1 ตัว', 'error', 1800);
-    input.value = e;
-    onChange();
-  });
-  $$('[data-emoji]', root).forEach(b => b.onclick = () => { input.value = b.dataset.emoji; onChange(); });
-}
 function editIcon(c) {
   const color = /^#[0-9A-Fa-f]{6}$/.test(c.color || '') ? c.color : '#94A3B8';
   const s = openSheet(`<h3 class="sheet-title">ไอคอนของ "${esc(c.name)}"</h3>

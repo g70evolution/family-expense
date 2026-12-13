@@ -1,6 +1,6 @@
 // ฟอร์มเพิ่ม/แก้ไขรายการ (รวมโหมด "จ่ายเป้าหมายและบันทึกเป็นรายจ่าย")
 import { $, $$, esc, icon, money, baht, uuid, toS, fromS, todayISO, dmy, splitShares, computeDebtPairs, openSheet, confirmDialog, toast, busy, resizeImage } from '../util.js';
-import { state, me, members, memberName, mainCats, subCats, cat, tags, tag, allTx, txTitle, enrich, parseArr } from '../store.js';
+import { state, me, members, memberName, mainCats, subCats, cat, tags, tag, allTx, txTitle, enrich, parseArr, defaultWallet, wallets, potVisible } from '../store.js';
 import * as api from '../api.js';
 import { catIcon, memberChip } from '../components.js';
 import { go, back } from '../app.js';
@@ -24,9 +24,12 @@ function myMember() {
 
 function newDraft() {
   const ids = members().map(m => m.member_id);
+  const w = defaultWallet();
   return {
+    // ค่าเริ่มต้น "ใครเป็นคนจ่าย" = กระปุกกองกลาง (ถ้ามี) ไม่งั้นหลายคนช่วยกันจ่าย 50:50
+    ...(w ? { payerMode: 'pot', potId: w.goal_id } : {}),
     mode: 'create', txId: uuid(), type: 'expense', amount: '', category_id: '', subcategory_id: '', title: '', date: todayISO(), note: '',
-    tagIds: [], images: [], memberIds: ids, percents: equalPercents(ids), payerMode: 'multi', payAuto: true, payer: myMember(), payAmounts: {}, goal_id: ''
+    tagIds: [], images: [], memberIds: ids, percents: equalPercents(ids), payerMode: w ? 'pot' : 'multi', potId: w ? w.goal_id : '', payAuto: true, payer: myMember(), payAmounts: {}, goal_id: ''
   };
 }
 
@@ -39,7 +42,10 @@ function draftFromTx(t, { keepId }) {
   if (t.type === 'expense' && t.members.length) {
     d.percents = Object.fromEntries(t.members.map(m => [m.member_id, Number(m.percent)]));
   } else d.percents = equalPercents(d.memberIds);
-  if (t.payers.length === 1) { d.payerMode = 'single'; d.payer = t.payers[0].member_id; }
+  const potOk = t.paid_from_pot_id && state.idx.goal?.[t.paid_from_pot_id] && (keepId || (state.idx.goal[t.paid_from_pot_id].status === 'saving' && potVisible(state.idx.goal[t.paid_from_pot_id])));
+  if (t.type === 'expense' && t.paid_from_pot_id) {
+    if (potOk) { d.payerMode = 'pot'; d.potId = t.paid_from_pot_id; }
+  } else if (t.payers.length === 1) { d.payerMode = 'single'; d.payer = t.payers[0].member_id; }
   else if (t.payers.length > 1) {
     d.payerMode = 'multi';
     // แก้ไขรายการเดิม = คงยอดเดิม; บันทึกด่วน = แบ่งเท่ากันตามยอดใหม่
@@ -49,9 +55,11 @@ function draftFromTx(t, { keepId }) {
   if (keepId) {
     d.mode = 'edit'; d.txId = t.transaction_id; d.expected_version = Number(t.version); d.date = t.date;
     d.images = t.imageIds.map(id => ({ id })); d.goal_id = t.goal_id || '';
+    d.origPotId = t.paid_from_pot_id || ''; d.origAmount = Number(t.amount);
   } else {
     // บันทึกด่วน: ถ้าคนจ่ายเดิมไม่ใช่เรา ให้ตั้งเป็นเรา (แก้ได้)
     if (d.payerMode === 'single') d.payer = myMember();
+    if (d.payerMode === 'pot' && state.idx.goal?.[d.potId]?.kind !== 'wallet') { const w = defaultWallet(); if (w) d.potId = w.goal_id; else { d.payerMode = 'multi'; d.payAuto = true; } }
   }
   // ตัดสมาชิกที่ปิดใช้งานออกสำหรับรายการใหม่
   if (!keepId) {
@@ -67,6 +75,7 @@ function draftFromTx(t, { keepId }) {
 export function startGoalPayForm(goal) {
   const d = newDraft();
   d.mode = 'goal';
+  d.payerMode = 'multi'; d.potId = '';
   d.goal = goal;
   d.goal_id = goal.goal_id;
   d.amount = String(goal.saved_amount || goal.target_amount);
@@ -79,6 +88,19 @@ export function startGoalPayForm(goal) {
     d.amount = String(fromS(c.total));
     d.payerMode = 'multi'; d.payAuto = false; d.lockPayers = true; d.lockAmount = true;
     d.payAmounts = Object.fromEntries(Object.entries(c.by).map(([m, v]) => [m, String(fromS(v))]));
+  }
+  state.formDraft = d;
+  state.formReset = false;
+  go('/add');
+}
+
+/** ถอนเงินจากกระปุกไปใช้จ่าย = บันทึกรายจ่ายที่ "จ่ายจากกระปุก" นี้ (ล็อกผู้จ่าย) */
+export function startPotSpendForm(pot, amount) {
+  const d = newDraft();
+  d.payerMode = 'pot'; d.potId = pot.goal_id; d.lockPot = true;
+  d.amount = amount ? String(amount) : '';
+  if (pot.owner_member_id && members().some(m => m.member_id === pot.owner_member_id)) {
+    d.memberIds = [pot.owner_member_id]; d.percents = { [pot.owner_member_id]: 100 };
   }
   state.formDraft = d;
   state.formReset = false;
@@ -222,10 +244,29 @@ function splitHtml(d) {
   </div>`;
 }
 
+function potPayerPreview(d) {
+  const pot = state.idx.goal?.[d.potId];
+  if (!pot) return '<div class="debt-preview">ไม่พบกระปุกที่เลือก</div>';
+  const amount = Number(d.amount) || 0;
+  // ถ้าแก้ไขรายการเดิมที่จ่ายจากกระปุกเดียวกัน ยอดเดิมถูกหักไปแล้ว
+  const orig = d.mode === 'edit' && d.origPotId === d.potId ? d.origAmount : 0;
+  const after = Number(pot.saved_amount) + orig - amount;
+  return `<div class="debt-preview none">จ่ายจาก ${esc(pot.icon || '')} ${esc(pot.name)} · ไม่เกิดหนี้ระหว่างสมาชิก<br>
+    <span class="${after < 0 ? 'expense' : ''}">คงเหลือหลังจ่าย ${baht(after)}${after < 0 ? (pot.kind === 'wallet' ? ' (ติดลบ เติมเงินภายหลังได้)' : ' — เงินในกระปุกไม่พอ') : ''}</span></div>`;
+}
+
 function payerHtml(d, editMembers) {
   applyAutoPay(d);
   const amount = Number(d.amount) || 0;
   let preview = '';
+  const potChips = (d.lockPot ? [state.idx.goal?.[d.potId]].filter(Boolean)
+    : wallets().concat(d.potId && !wallets().some(w => w.goal_id === d.potId) && state.idx.goal?.[d.potId] ? [state.idx.goal[d.potId]] : []))
+    .map(w => `<button type="button" class="chip ${d.payerMode === 'pot' && d.potId === w.goal_id ? 'on' : ''}" data-pot="${esc(w.goal_id)}">${esc(w.icon || '👛')} ${esc(w.name)}</button>`).join('');
+  if (d.payerMode === 'pot') {
+    return `<div class="field"><span class="field-label">ใครเป็นคนจ่าย?</span>
+      <div class="chips">${potChips}${d.lockPot ? '' : editMembers.map(m => `<button type="button" class="chip" data-payer="${esc(m.member_id)}">${esc(m.name)}จ่ายทั้งหมด</button>`).join('') + `<button type="button" class="chip" data-payer="multi">หลายคนช่วยกันจ่าย</button>`}</div>
+      ${potPayerPreview(d)}</div>`;
+  }
   const v = currentPayers(d);
   const pctOk = Math.abs(d.memberIds.reduce((s, id) => s + (Number(d.percents[id]) || 0), 0) - 100) < 0.001;
   if (amount > 0 && pctOk && d.memberIds.length && v.ok) {
@@ -241,7 +282,7 @@ function payerHtml(d, editMembers) {
       <p class="hint">ยอดนี้มาจากประวัติการเพิ่มเงินสะสม แก้ไม่ได้ เพื่อให้ตรงกับเงินที่แต่ละคนออกจริง</p>${preview}</div>`;
   }
   return `<div class="field"><span class="field-label">ใครเป็นคนจ่าย?</span>
-    <div class="chips">
+    <div class="chips">${potChips}
       ${editMembers.map(m => `<button type="button" class="chip ${d.payerMode === 'single' && d.payer === m.member_id ? 'on' : ''}" data-payer="${esc(m.member_id)}">${esc(m.name)}จ่ายทั้งหมด</button>`).join('')}
       <button type="button" class="chip ${d.payerMode === 'multi' ? 'on' : ''}" data-payer="multi">หลายคนช่วยกันจ่าย</button>
     </div>
@@ -258,6 +299,7 @@ function payerHtml(d, editMembers) {
 }
 
 function currentPayers(d) {
+  if (d.payerMode === 'pot') return { ok: !!state.idx.goal?.[d.potId], payers: [], pot: d.potId };
   if (d.payAuto && d.payerMode === 'multi') { d = { ...d }; applyAutoPay(d); }
   const amount = toS(d.amount);
   if (d.payerMode === 'single') return { ok: !!d.payer, payers: d.payer ? [{ member_id: d.payer, amount: fromS(amount) }] : [] };
@@ -337,6 +379,7 @@ function bindDeps(page, d) {
       drawDeps(page, d);
     };
   });
+  $$('[data-pot]', page).forEach(b => b.onclick = () => { d.payerMode = 'pot'; d.potId = b.dataset.pot; drawDeps(page, d); });
   $$('[data-payer]', page).forEach(b => b.onclick = () => {
     if (b.dataset.payer === 'multi') { d.payerMode = 'multi'; d.payAuto = true; }
     else { d.payerMode = 'single'; d.payer = b.dataset.payer; }
@@ -385,6 +428,12 @@ function validate(d) {
     if (d.payerMode === 'multi') {
       for (const v of Object.values(d.payAmounts)) if (v && isNaN(parseAmount(v))) return 'ยอดที่ผู้จ่ายแต่ละคนจ่ายไม่ถูกต้อง';
     }
+    if (d.payerMode === 'pot') {
+      const pot = state.idx.goal?.[d.potId];
+      if (!pot) return 'ไม่พบกระปุกที่เลือก';
+      const orig = d.mode === 'edit' && d.origPotId === d.potId ? d.origAmount : 0;
+      if (pot.kind !== 'wallet' && amount > Number(pot.saved_amount) + orig) return `เงินในกระปุก "${pot.name}" ไม่พอ (มี ${money(Number(pot.saved_amount) + orig)} บาท)`;
+    }
     if (!currentPayers({ ...d, amount }).ok) return d.payerMode === 'single' ? 'กรุณาเลือกว่าใครเป็นคนจ่าย' : 'ยอดที่แต่ละคนจ่ายรวมกันต้องเท่ากับยอดรายการ';
   }
   return '';
@@ -395,7 +444,8 @@ function buildPayload(d) {
   const p = {
     transaction: {
       transaction_id: d.txId, type: d.type, category_id: d.category_id, subcategory_id: d.subcategory_id, title: d.title.trim(),
-      amount, date: d.date, note: d.note.trim(), tag_ids: d.tagIds, image_ids: [], goal_id: d.goal_id || ''
+      amount, date: d.date, note: d.note.trim(), tag_ids: d.tagIds, image_ids: [], goal_id: d.goal_id || '',
+      paid_from_pot_id: d.type === 'expense' && d.payerMode === 'pot' ? d.potId : ''
     },
     members: d.memberIds.map(id => ({ member_id: id, percent: d.type === 'expense' ? (d.memberIds.length === 1 ? 100 : Number(d.percents[id])) : '' })),
     payers: d.type === 'expense' ? currentPayers({ ...d, amount }).payers : []
@@ -412,7 +462,7 @@ function review(page, d) {
   const t = p.transaction;
   const isExp = t.type === 'expense';
   const shares = isExp ? splitShares(t.amount, p.members) : [];
-  const pairs = isExp ? computeDebtPairs(shares, p.payers) : [];
+  const pairs = isExp && !t.paid_from_pot_id ? computeDebtPairs(shares, p.payers) : [];
   const s = openSheet(`
     <h3 class="sheet-title">ตรวจสอบก่อนบันทึก</h3>
     <div class="hero-amt num ${isExp ? 'expense' : 'income'}">${isExp ? '-' : '+'}${baht(t.amount)}</div>
@@ -423,7 +473,7 @@ function review(page, d) {
       <div class="kv"><span class="k">วันที่</span><span class="v">${esc(dmy(t.date))}</span></div>
       ${isExp ? shares.map(x => `<div class="kv"><span class="k">${esc(memberName(x.member_id))} รับผิดชอบ</span><span class="v num">${x.percent}% = ${baht(x.share, { decimals: 2 })}</span></div>`).join('')
         : `<div class="kv"><span class="k">สมาชิก</span><span class="v">${p.members.map(m => esc(memberName(m.member_id))).join(', ')}</span></div>`}
-      ${isExp ? `<div class="kv"><span class="k">ผู้จ่ายเงินจริง</span><span class="v">${p.payers.map(x => `${esc(memberName(x.member_id))} ${baht(x.amount)}`).join('<br>')}</span></div>` : ''}
+      ${isExp ? `<div class="kv"><span class="k">ผู้จ่ายเงินจริง</span><span class="v">${t.paid_from_pot_id ? `จ่ายจากกระปุก ${esc(state.idx.goal?.[t.paid_from_pot_id]?.icon || '')} ${esc(state.idx.goal?.[t.paid_from_pot_id]?.name || '')}` : p.payers.map(x => `${esc(memberName(x.member_id))} ${baht(x.amount)}`).join('<br>')}</span></div>` : ''}
       ${t.tag_ids.length ? `<div class="kv"><span class="k">Tag</span><span class="v">${t.tag_ids.map(id => '#' + esc(tag(id)?.name)).join(' ')}</span></div>` : ''}
       ${t.note ? `<div class="kv"><span class="k">รายละเอียด</span><span class="v">${esc(t.note)}</span></div>` : ''}
       ${d.images.length ? `<div class="kv"><span class="k">รูปภาพ</span><span class="v">${d.images.length} รูป</span></div>` : ''}

@@ -48,10 +48,10 @@ export function renderDetail(page, params) {
     <div class="section-title"><h2>${isExp ? 'การแบ่งค่าใช้จ่าย' : 'สมาชิกที่เกี่ยวข้อง'}</h2></div>
     <div class="card">
       ${t.members.map(m => `<div class="kv"><span class="k">${esc(memberName(m.member_id))}</span><span class="v num">${isExp ? `${Number(m.percent)}% = <b>${baht(m.share_amount, { decimals: 2 })}</b>` : 'เกี่ยวข้อง'}</span></div>`).join('')}
-      ${isExp ? `<div class="kv"><span class="k">ผู้จ่ายเงินจริง</span><span class="v">${t.payers.map(p => `${esc(memberName(p.member_id))} ${baht(p.paid_amount)}`).join('<br>') || '-'}</span></div>` : ''}
+      ${isExp ? `<div class="kv"><span class="k">ผู้จ่ายเงินจริง</span><span class="v">${t.paid_from_pot_id ? `<button class="link-btn" id="go-pot">จ่ายจากกระปุก ${esc(state.idx.goal?.[t.paid_from_pot_id]?.icon || '')} ${esc(state.idx.goal?.[t.paid_from_pot_id]?.name || '(ถูกลบ)')}</button>` : t.payers.map(p => `${esc(memberName(p.member_id))} ${baht(p.paid_amount)}`).join('<br>') || '-'}</span></div>` : ''}
     </div>
 
-    ${isExp ? `<div class="section-title"><h2>หนี้จากรายการนี้</h2></div>
+    ${isExp && !t.paid_from_pot_id ? `<div class="section-title"><h2>หนี้จากรายการนี้</h2></div>
     <div class="card">${debts.length ? debts.map(d => {
       const paid = (state.idx.payByDebt?.[d.debt_id] || []).reduce((s, p) => s + Number(p.amount), 0);
       return `<div class="kv"><span class="k">${esc(memberName(d.debtor_member_id))} → ${esc(memberName(d.creditor_member_id))}${d.kind === 'refund' ? '<br><span class="tiny">(คืนเงินส่วนที่ชำระเกิน)</span>' : ''}</span>
@@ -80,6 +80,7 @@ export function renderDetail(page, params) {
       <button class="btn btn-primary" id="edit">${icon('edit')} แก้ไข</button></div>` : `<p class="hint center">คุณไม่มีสิทธิ์แก้ไขรายการที่ผู้อื่นบันทึก</p>`}`;
 
   $('#go-goal', page)?.addEventListener('click', () => go('/goal/' + goal.goal_id));
+  $('#go-pot', page)?.addEventListener('click', () => go('/goal/' + t.paid_from_pot_id));
   $$('[data-pay-debt]', page).forEach(b => b.onclick = () => openDebtPay({ debt: state.idx.debt[b.dataset.payDebt] }));
   $$('[data-ph]', page).forEach(b => {
     const id = t.imageIds[Number(b.dataset.ph)];

@@ -275,3 +275,30 @@ textarea.input { min-height: 84px; resize: vertical; }
   .home-grid .section-title:first-child { margin-top: 8px; }
   .cat-grid { grid-template-columns: repeat(6, 1fr); }
 }
+
+/* ---------- ฟอร์มเพิ่มรายการ (v1.4) ---------- */
+.cat-grid.five { grid-template-columns: repeat(5, 1fr); gap: 6px; }
+.cat-grid.five .cat-btn { min-height: 62px; padding: 7px 2px; font-size: 11.5px; gap: 4px; border-radius: 12px; }
+.cat-grid.five .tx-ico { width: 28px !important; height: 28px !important; font-size: 13px; border-radius: 9px; }
+.cat-grid.five .tx-ico.emoji { font-size: 16px; }
+.inline-field { display: flex; align-items: center; gap: 8px 10px; margin-top: 16px; flex-wrap: wrap; }
+.inline-field .field-label { margin: 0; white-space: nowrap; }
+.inline-field .chip { min-height: 38px; padding: 6px 12px; font-size: 14.5px; }
+.amount-row { display: flex; align-items: center; gap: 8px; background: var(--card); border: 1.5px solid var(--line); border-radius: 14px; padding: 4px 14px; }
+.amount-row:focus-within { border-color: var(--primary); }
+.amount-row input { flex: 1; min-width: 0; border: 0; background: none; font-size: 30px; font-weight: 800; outline: none; padding: 4px 0; letter-spacing: -.3px; }
+.amount-row input.expense { color: var(--expense); } .amount-row input.income { color: var(--income); }
+.amount-row .cur { color: var(--muted); font-weight: 600; }
+.amount-row.locked { opacity: .8; }
+.split2 { background: var(--card); border-radius: 16px; padding: 12px 14px 10px; margin-top: 8px; box-shadow: var(--shadow); }
+.split2 .split-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 15px; }
+.split2 .side { display: flex; align-items: center; gap: 6px; white-space: nowrap; min-width: 0; }
+.amt-btn { display: inline-flex; align-items: baseline; gap: 3px; border: 1.5px dashed var(--line); border-radius: 10px; padding: 3px 9px; font-weight: 800; font-size: 17px; background: var(--card-2); min-height: 36px; }
+.amt-btn small, .amt-input + small { font-weight: 500; color: var(--muted); font-size: 13px; }
+.amt-input { width: 96px; border: 2px solid var(--primary); border-radius: 10px; padding: 4px 8px; font-weight: 800; font-size: 17px; background: var(--bg); outline: none; min-height: 36px; text-align: right; }
+.split2 .range { position: relative; height: 36px; margin: 10px 2px 0; touch-action: none; cursor: pointer; outline: none; }
+.split2 .range .track { position: absolute; left: 0; right: 0; top: 14px; height: 8px; border-radius: 99px; }
+.split2 .range .step { position: absolute; top: 13px; width: 4px; height: 10px; border-radius: 2px; background: #fff; transform: translateX(-50%); pointer-events: none; }
+.split2 .range .thumb { position: absolute; top: 4px; width: 28px; height: 28px; border-radius: 50%; background: #fff; box-shadow: 0 2px 6px rgba(0, 0, 0, .35); transform: translateX(-50%); transition: left .12s; pointer-events: none; }
+.split2 .range:focus-visible .thumb { box-shadow: 0 0 0 3px var(--primary); }
+.tags-sm .chip { min-height: 30px; padding: 4px 10px; font-size: 12px; border-width: 1px; gap: 4px; }

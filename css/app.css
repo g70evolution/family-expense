@@ -210,7 +210,7 @@ textarea.input { min-height: 84px; resize: vertical; }
 .btn:disabled { opacity: .55; }
 .btn-row { display: flex; gap: 10px; margin-top: 18px; }
 .btn-row .btn { flex: 1; }
-.sticky-actions { position: sticky; bottom: calc(var(--nav-h) + var(--safe-b) + 10px); margin-top: 20px; z-index: 5; }
+.form-actions { margin-top: 20px; }
 .spinner { width: 18px; height: 18px; border: 2.5px solid currentColor; border-right-color: transparent; border-radius: 50%; display: inline-block; animation: spin .7s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
@@ -242,9 +242,9 @@ textarea.input { min-height: 84px; resize: vertical; }
 .bar-list .bar > div { height: 100%; border-radius: 99px; }
 
 /* ---------- sheet ---------- */
-.sheet-backdrop { position: fixed; inset: 0; background: rgba(15, 20, 30, .42); z-index: 100; display: flex; align-items: flex-end; justify-content: center; opacity: 0; transition: opacity .2s; }
+.sheet-backdrop { padding-bottom: var(--kb, 0px); position: fixed; inset: 0; background: rgba(15, 20, 30, .42); z-index: 100; display: flex; align-items: flex-end; justify-content: center; opacity: 0; transition: opacity .2s; }
 .sheet-backdrop.open { opacity: 1; }
-.sheet { background: var(--bg); width: 100%; max-width: 640px; border-radius: 22px 22px 0 0; max-height: 88vh; display: flex; flex-direction: column; transform: translateY(30px); transition: transform .22s; padding-bottom: var(--safe-b); }
+.sheet { background: var(--bg); width: 100%; max-width: 640px; border-radius: 22px 22px 0 0; max-height: calc(88vh - var(--kb, 0px)); display: flex; flex-direction: column; transform: translateY(30px); transition: transform .22s; padding-bottom: var(--safe-b); }
 .sheet-tall { height: 88vh; }
 .sheet-backdrop.open .sheet { transform: none; }
 .sheet-grip { width: 40px; height: 5px; border-radius: 99px; background: var(--line); margin: 8px auto 0; flex: none; }
@@ -302,3 +302,25 @@ textarea.input { min-height: 84px; resize: vertical; }
 .split2 .range .thumb { position: absolute; top: 4px; width: 28px; height: 28px; border-radius: 50%; background: #fff; box-shadow: 0 2px 6px rgba(0, 0, 0, .35); transform: translateX(-50%); transition: left .12s; pointer-events: none; }
 .split2 .range:focus-visible .thumb { box-shadow: 0 0 0 3px var(--primary); }
 .tags-sm .chip { min-height: 30px; padding: 4px 10px; font-size: 12px; border-width: 1px; gap: 4px; }
+
+/* ---------- แก้บั๊ก v1.4.2 ---------- */
+body.kb-open .bottom-nav, body.kb-open #toasts { display: none; }
+body.kb-open main.page { padding-bottom: 24px; }
+.kv .v.num, .num.nowrap, .tx-amt { white-space: nowrap; }
+.donut-row { display: flex; align-items: center; gap: 14px; }
+.donut-row > :first-child { flex: none; }
+.donut-row svg { width: min(150px, 34vw); height: auto; }
+.donut-row .grow { min-width: 0; }
+.legend-item .val { flex: none; }
+@media (max-width: 360px) {
+  .split2 .side .nm { display: none; }
+  .split2 .split-top { font-size: 14px; }
+  .amt-btn { font-size: 15.5px; padding: 3px 7px; }
+  .seg button { font-size: 13.5px; padding: 8px 4px; }
+  .donut-row { flex-direction: column; align-items: stretch; }
+  .donut-row > :first-child { align-self: center; }
+  .stat-grid.three .v { font-size: 15px; }
+  .stat-grid.three .stat { padding: 8px; }
+}
+.nowrap { white-space: nowrap; }
+.kv .k { flex: 0 1 auto; min-width: 0; }

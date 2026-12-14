@@ -246,6 +246,25 @@ window.addEventListener('popstate', () => { state.navDepth = Math.max(0, state.n
 const origPush = history.pushState.bind(history);
 history.pushState = (...a) => { state.navDepth++; return origPush(...a); };
 
+// ---------------- คีย์บอร์ดบนมือถือ ----------------
+// iPhone: เวลาคีย์บอร์ดเปิด แถบเมนูล่างจะลอยขึ้นกลางจอ → ซ่อนไว้ก่อน และดันหน้าต่าง (sheet) ให้อยู่เหนือคีย์บอร์ด
+(function keyboardWatch() {
+  const isText = el => el && (el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && !['checkbox', 'radio', 'button', 'file', 'date', 'month', 'range'].includes(el.type)));
+  const coarse = window.matchMedia && matchMedia('(pointer: coarse)').matches;
+  const vv = window.visualViewport;
+  const update = () => {
+    const kb = vv ? Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop)) : 0;
+    document.documentElement.style.setProperty('--kb', (kb > 80 ? kb : 0) + 'px');
+    const typing = coarse && isText(document.activeElement);
+    document.body.classList.toggle('kb-open', kb > 80 || typing);
+  };
+  if (vv) { vv.addEventListener('resize', update); vv.addEventListener('scroll', update); }
+  // เริ่มพิมพ์ = ซ่อนทันที; แตะปุ่มอื่น (ปุ่มได้โฟกัส) ไม่ต้องทำอะไรทันที รอ focusout ที่หน่วงไว้
+  document.addEventListener('focusin', e => { if (isText(e.target)) update(); });
+  // หน่วงก่อนแสดงแถบเมนูกลับมา: ไม่ให้แถบเด้งมาทับปุ่มที่กำลังถูกแตะอยู่ (เช่น ปุ่มตรวจสอบก่อนบันทึก)
+  document.addEventListener('focusout', () => setTimeout(update, 350));
+})();
+
 // ---------------- start ----------------
 async function start() {
   // ผลลัพธ์จากการเข้าสู่ระบบแบบเปลี่ยนหน้า (#login=<session>)

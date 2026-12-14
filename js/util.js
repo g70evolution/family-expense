@@ -129,6 +129,8 @@ export function toast(msg, type = 'info', ms = 2600) {
 
 /** bottom sheet; คืน { el, close } */
 export function openSheet(markup, { onClose, tall = false } = {}) {
+  // ปิดคีย์บอร์ดที่ค้างอยู่ก่อน (กันจอเลื่อนขึ้นลงบน iPhone)
+  if (document.activeElement && document.activeElement !== document.body && document.activeElement.blur) document.activeElement.blur();
   const back = document.createElement('div');
   back.className = 'sheet-backdrop';
   back.innerHTML = `<div class="sheet ${tall ? 'sheet-tall' : ''}" role="dialog" aria-modal="true"><div class="sheet-grip"></div><div class="sheet-body">${markup}</div></div>`;

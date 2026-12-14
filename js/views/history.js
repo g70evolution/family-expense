@@ -131,7 +131,7 @@ function summaryHtml(scoped, unscoped, allMonths) {
     ${changes.length ? `<div class="card"><b>แนวโน้มที่น่าสังเกต</b>${changes.map(x => `<div class="kv"><span class="k">${esc(cat(x.id)?.name || '-')}</span>
       <span class="v ${x.now > x.before ? 'expense' : 'income'}">${x.now > x.before ? 'เพิ่มขึ้น' : 'ลดลง'} ${money(Math.abs(x.now - x.before))} ฿</span></div>`).join('')}</div>` : ''}
     <div class="section-title"><h2>5. รายจ่ายแยกตามหัวข้อหลัก</h2></div>
-    <div class="card">${mainItems.length ? `<div class="row" style="gap:14px"><div>${donut(mainItems.slice(0, 6), { size: 130, thick: 20, center: money(s.expense) })}</div><div class="grow">${legend(mainItems, s.expense)}</div></div>` : '<div class="empty">ไม่มีรายจ่าย</div>'}</div>
+    <div class="card">${mainItems.length ? `<div class="donut-row"><div>${donut(mainItems.slice(0, 6), { size: 130, thick: 20, center: money(s.expense) })}</div><div class="grow">${legend(mainItems, s.expense)}</div></div>` : '<div class="empty">ไม่มีรายจ่าย</div>'}</div>
     <div class="section-title"><h2>6. รายจ่ายแยกตามรายการย่อย</h2></div>
     <div class="card">${subItems.length ? barList(subItems) : '<div class="empty">ไม่มีรายจ่าย</div>'}</div>
     <div class="section-title"><h2>7. รายรับแยกตามหมวดหมู่</h2></div>

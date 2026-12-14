@@ -235,7 +235,8 @@ function secQuick(page) {
   page.innerHTML = `
     <p class="hint">ระบบเรียงรายการที่บันทึกบ่อยที่สุดให้อัตโนมัติ (นับแยกตามหมวดย่อย + ชื่อรายการ) แสดง 8 อันดับบนหน้าหลัก ปักหมุดเพื่อให้อยู่บนสุดเสมอ หรือซ่อนรายการที่ไม่ต้องการ</p>
     <div class="list">${groups.map(g => `<div class="tx-row">
-      <div class="tx-main"><div class="tx-title">${pins.includes(g.key) ? '📌 ' : ''}${esc(txTitle(g.latest))} ${shown.has(g.key) ? '<span class="status paid">แสดงอยู่</span>' : ''}</div>
+      <div class="tx-main"><div class="tx-title">${pins.includes(g.key) ? '📌 ' : ''}${esc(txTitle(g.latest))}</div>
+      ${shown.has(g.key) ? '<span class="status paid">แสดงอยู่</span>' : ''}
       <div class="tx-sub">${esc(g.latest.sub?.name || g.latest.main?.name || '')} · ใช้ ${g.count} ครั้ง · ล่าสุด ${money(g.latest.amount)}</div></div>
       <button class="btn btn-sm ${pins.includes(g.key) ? 'btn-primary' : 'btn-ghost'}" data-pin="${esc(g.key)}">${pins.includes(g.key) ? 'เลิกปัก' : 'ปักหมุด'}</button>
       <button class="btn btn-sm btn-ghost" data-hide="${esc(g.key)}">${hidden.includes(g.key) ? 'แสดง' : 'ซ่อน'}</button></div>`).join('') || '<div class="empty">ยังไม่มีประวัติการบันทึก</div>'}</div>`;

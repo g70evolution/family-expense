@@ -62,7 +62,7 @@ export function renderHome(page) {
 
     <div class="section-title"><h2>รายจ่ายตามหมวด</h2><span class="muted small">${esc(monthLabel(ym, true))}</span></div>
     <div class="card">
-      ${catItems.length ? `<div class="row" style="align-items:center;gap:16px">
+      ${catItems.length ? `<div class="donut-row">
         <div>${donut(top, { center: money(s.expense) })}</div>
         <div class="grow">${legend(top, s.expense)}</div></div>` : '<div class="empty">ยังไม่มีรายจ่ายเดือนนี้</div>'}
     </div>

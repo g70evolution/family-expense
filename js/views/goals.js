@@ -61,7 +61,7 @@ function potCard(g, { detail = false } = {}) {
     const diff = v ? Number(v.portfolio_value) - st.net : 0;
     const pctv = v && st.net > 0 ? (diff / st.net) * 100 : 0;
     body = `<div class="kv"><span class="k">ใส่ไปแล้ว (เงินต้นสุทธิ)</span><span class="v num"><b>${baht(st.net)}</b></span></div>
-      <div class="kv"><span class="k">มูลค่าพอร์ต${v ? ` (${esc(dmy(v.date))})` : ''}</span><span class="v num">${v ? `<b>${baht(v.portfolio_value)}</b><br><span class="small ${diff >= 0 ? 'income' : 'expense'}">${diff >= 0 ? '▲ +' : '▼ '}${money(diff)} (${pctv >= 0 ? '+' : ''}${pctv.toFixed(1)}%)</span>` : '<span class="muted">ยังไม่ได้ใส่</span>'}</span></div>`;
+      <div class="kv"><span class="k">มูลค่าพอร์ต${v ? ` (${esc(dmy(v.date))})` : ''}</span><span class="v num">${v ? `<b>${baht(v.portfolio_value)}</b><br><span class="small nowrap ${diff >= 0 ? 'income' : 'expense'}">${diff >= 0 ? '▲ +' : '▼ '}${money(diff)} (${pctv >= 0 ? '+' : ''}${pctv.toFixed(1)}%)</span>` : '<span class="muted">ยังไม่ได้ใส่</span>'}</span></div>`;
   } else {
     const target = Number(g.target_amount) || 0;
     body = `<div class="row between" style="margin-top:6px"><span class="muted small">${k === 'wallet' ? 'คงเหลือ' : 'ยอดเงินเก็บ'}</span>

@@ -248,7 +248,7 @@ function draw(page, d) {
     </div></div>
 
     <p class="err" id="form-err"></p>
-    <div class="sticky-actions"><button class="btn btn-primary btn-block" id="review">ตรวจสอบก่อนบันทึก</button></div>
+    <div class="form-actions"><button class="btn btn-primary btn-block" id="review">ตรวจสอบก่อนบันทึก</button></div>
     ${d.mode === 'create' ? `<div class="center" style="margin-top:8px"><button class="link-btn small" id="reset-form">ล้างฟอร์ม</button></div>` : ''}`;
 
   page._editMembers = editMembers;
@@ -281,8 +281,8 @@ function sliderHtml(kind, pct, amountS) {
   const p = pct ?? 50;
   return `<div class="split2" data-slider="${kind}">
     <div class="split-top">
-      <div class="side">${esc(L.icon || '👤')} ${esc(L.name)} <button type="button" class="amt-btn num" data-amt="L" style="color:${esc(L.color)}"><span>${fmt(l)}</span><small>฿</small></button></div>
-      <div class="side"><button type="button" class="amt-btn num" data-amt="R" style="color:${esc(R.color)}"><span>${fmt(r)}</span><small>฿</small></button> ${esc(R.name)} ${esc(R.icon || '👤')}</div>
+      <div class="side">${esc(L.icon || '👤')} <span class="nm">${esc(L.name)}</span> <button type="button" class="amt-btn num" data-amt="L" style="color:${esc(L.color)}"><span>${fmt(l)}</span><small>฿</small></button></div>
+      <div class="side"><button type="button" class="amt-btn num" data-amt="R" style="color:${esc(R.color)}"><span>${fmt(r)}</span><small>฿</small></button> <span class="nm">${esc(R.name)}</span> ${esc(R.icon || '👤')}</div>
     </div>
     <div class="range" role="slider" tabindex="0" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(p)}" aria-label="${kind === 'share' ? 'สัดส่วน' : 'ยอดที่แต่ละคนจ่าย'}">
       <div class="track" style="background:linear-gradient(90deg, ${esc(L.color)} 0 ${p}%, ${esc(R.color)} ${p}% 100%)"></div>
@@ -412,7 +412,10 @@ function currentPayers(d) {
 }
 
 function parseAmount(v) {
-  const s = String(v || '').replace(/,/g, '').trim();
+  let s = String(v || '').trim();
+  // คีย์บอร์ดบางภาษาใช้ "," เป็นจุดทศนิยม เช่น 12,50 → 12.50
+  if (/^\d+,\d{1,2}$/.test(s)) s = s.replace(',', '.');
+  s = s.replace(/,/g, '');
   if (!/^\d+(\.\d{0,2})?$/.test(s)) return NaN;
   return Number(s);
 }
@@ -422,7 +425,8 @@ function bind(page, d) {
   page._redraw = redraw;
   const amt = $('#amount', page);
   amt.oninput = () => {
-    d.amount = amt.value.replace(/[^\d.]/g, '');
+    const raw = amt.value.trim();
+    d.amount = (/^\d+,\d{0,2}$/.test(raw) ? raw.replace(',', '.') : raw).replace(/[^\d.]/g, '');
     drawDeps(page, d); // อัปเดตเฉพาะส่วนที่ขึ้นกับยอดเงิน คีย์บอร์ดไม่หาย
   };
   $$('[data-type]', page).forEach(b => b.onclick = () => { if (d.type !== b.dataset.type) { d.type = b.dataset.type; d.category_id = ''; d.subcategory_id = ''; redraw(); } });
